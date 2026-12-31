@@ -161,6 +161,7 @@ for (const f of programma.filter((f) => f !== 'sw.js')) ok(viste.get('/app/' + f
   ok(viste.get('/app/sw.js')?.testo.replace(/-prova-[0-9a-f]{6}'/, "'") === readFileSync(new URL('sw.js', WEB), 'utf8') && /-prova-/.test(viste.get('/app/sw.js').testo), '/app/sw.js: impronta della versione di prova assente');
   ok(/manifest-src 'self'/.test(csp) && /worker-src 'self'/.test(csp), '/app/: manifesto o uso senza rete vietati');
   ok(/noindex/.test(r.h['x-robots-tag'] || ''), '/app/: manca noindex');
+  for (const f of programma) { const c = viste.get('/app/' + f)?.h['cache-control'] || ''; ok(/no-cache/.test(c) && !/max-age/.test(c), `/app/${f}: resta in memoria e si mescola alla versione dopo: ${c}`); }
 }
 for (const [p, h] of pagine) { ok(!/synth\./.test(h), `${p}: nomina ancora synth`); ok(h.includes('href="/app/"'), `${p}: manca il pulsante del programma`); }
 
