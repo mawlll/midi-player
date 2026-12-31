@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 const PORTA = +(process.env.PORTA || 8097), INDIRIZZO = process.env.INDIRIZZO || '127.0.0.1', LOG = process.env.SICUREZZA_LOG || '';
 const TETTO = +(process.env.TETTO || 240); // richieste al minuto per indirizzo
 const radice = new URL('./web/', import.meta.url);
-const tipi = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', mid: 'audio/midi', vgm: 'application/octet-stream', gbs: 'application/octet-stream', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
+const tipi = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', mid: 'audio/midi', vgm: 'application/octet-stream', gbs: 'application/octet-stream', nsf: 'application/octet-stream', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
 const h = { 'Strict-Transport-Security': 'max-age=31536000', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Permissions-Policy': 'midi=(self), camera=(), microphone=(), geolocation=()',
   'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Robots-Tag': 'noindex, nofollow',
   'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };

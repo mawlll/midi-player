@@ -1,15 +1,53 @@
-/// Lettura di file VGM con il solo circuito Game Boy: registri esatti, scritti dal gioco.
+/// Lettura di file VGM: registri esatti, scritti dal gioco. Macchine: Game Boy, NES, Master System, Mega Drive.
 namespace motore
+
+pub const GAME_BOY: u8 = 1
+pub const NINTENDO: u8 = 2
+pub const SEGA_8: u8 = 3
+pub const SEGA_16: u8 = 4
+
+/// A chi va una scrittura: circuito, oppure memoria per i campioni o inizio di un campione.
+pub const A_GB: u8 = 0
+pub const A_NES: u8 = 1
+pub const A_PSG: u8 = 2
+pub const A_FM: u8 = 3
+pub const A_FM2: u8 = 4
+pub const A_MEMORIA: u8 = 5
+pub const A_COLPO: u8 = 6
+
+/// Canali della macchina più ricca.
+pub const LINEE: u64 = 10
+/// Scritture al massimo in un brano, già sciolti i flussi di campioni.
+priv const MAX_REG: u64 = 8_000_000
 
 /// Scrittura di un registro a un certo campione (44100 al secondo).
 @derive(Copy)
-pub struct Reg { quando: u32, reg: u8, val: u8 }
+pub struct Reg { quando: u32, reg: u8, val: u8, chi: u8 = 0 }
+
+/// Pezzo di memoria del NES con i campioni DMC.
+pub struct Blocco { da: u32, dati: Vec<u8> }
 
 pub struct Vgm {
     regs: Vec<Reg>
     i: u64 = 0
     battiti: u64 = 0
+    macchina: u8 = 1
     apu: Apu = Apu {}
+    nes: Nes = Nes {}
+    psg: Psg = Psg {}
+    fm: Fm = Fm {}
+    blocchi: Vec<Blocco> = []
+    /// Memoria del NES da $8000 in su, vuota per le altre macchine.
+    rom: Vec<u8> = []
+    tavole: Vec<f32> = []
+}
+
+pub fn Vgm.canali(v: Vgm) -> u64 {
+    match v.macchina {
+        2 => 5
+        4 => 10
+        _ => 4
+    }
 }
 
 priv const VGM_HZ: f64 = 44100.0
@@ -19,28 +57,132 @@ priv fn basso(d: [u8], da: u64) -> u64 fails { MidiRotto } {
     d[da].to_u64() + d[da + 1].to_u64() * 256 + d[da + 2].to_u64() * 65536 + d[da + 3].to_u64() * 16777216
 }
 
+priv fn Vgm.applica(mut v: Vgm, r: Reg) {
+    match r.chi {
+        0 => v.apu.scrivi(r.reg.to_u32(), r.val)
+        1 => v.nes.scrivi(r.reg.to_u32(), r.val)
+        2 => v.psg.scrivi(r.val)
+        3 => v.fm.scrivi(0, r.reg.to_u32(), r.val)
+        4 => v.fm.scrivi(1, r.reg.to_u32(), r.val)
+        5 => {
+            let k = r.reg.to_u64() * 256 + r.val.to_u64()
+            if k < v.blocchi.len() {
+                let da = v.blocchi[k].da.to_u64() % 32768
+                for j in 0..v.blocchi[k].dati.len() { if da + j < v.rom.len() { v.rom[da + j] = v.blocchi[k].dati[j] } }
+            }
+        }
+        _ => {
+            v.fm.dac_nuovo = true
+            v.fm.dac_id = r.val
+        }
+    }
+}
+
 /// Porta il circuito fino al tempo dato, in secondi del brano.
 pub fn Vgm.avanza(mut v: Vgm, fino: f64) {
     loop {
-        let tb = (v.battiti + 1).to_f64() / 512.0
+        let tb = if v.macchina == GAME_BOY { (v.battiti + 1).to_f64() / 512.0 } else if v.macchina == NINTENDO { v.nes.prossimo } else { 1.0e18 }
         let tr = if v.i < v.regs.len() { v.regs[v.i].quando.to_f64() / VGM_HZ } else { 1.0e18 }
         if tr <= tb {
-            if tr > fino { return }
+            if tr > fino { break }
             let r = v.regs[v.i]
-            v.apu.scrivi(r.reg.to_u32(), r.val)
+            v.nes.ora = tr
+            v.fm.ora = tr
+            v.applica(r)
             v.i += 1
         } else {
-            if tb > fino { return }
-            v.apu.battito()
+            if tb > fino { break }
+            if v.macchina == GAME_BOY { v.apu.battito() } else { v.nes.battito() }
             v.battiti += 1
         }
     }
+    v.nes.ora = std.num.max(fino, v.nes.ora)
+    v.fm.ora = std.num.max(fino, v.fm.ora)
 }
 
 pub fn Vgm.torna(mut v: Vgm) {
     v.i = 0
     v.battiti = 0
     v.apu = Apu {}
+    v.nes = Nes.nuovo(v.nes.pal, v.nes.hz_base)
+    v.psg = Psg { hz_base: v.psg.hz_base, prese: v.psg.prese, largo: v.psg.largo, lfsr: 1u32 << (v.psg.largo - 1) }
+    v.fm = Fm { hz_base: v.fm.hz_base }
+}
+
+/// Quello che serve sapere di un canale per ricavarne le note.
+@derive(Copy)
+priv struct Visto { suona: bool, hz: f32, vol: u8, inneschi: u32, batte: bool = false, duty: u8 = 255, tasto: u8 = 0, forza: u8 = 0 }
+
+/// Tamburi diversi per campioni diversi, scelti dal numero del campione.
+priv fn colpo(n: u8) -> u8 {
+    let t: [u8; 6] = [36, 38, 42, 45, 46, 49]
+    t[(n % 6).to_u64()]
+}
+
+priv fn guarda_psg(p: Psg, i: u64) -> Visto {
+    let hz = p.hz(i)
+    let vol = p.volume(i)
+    let v = Visto { suona: p.udibile(i), hz: hz, vol: vol, inneschi: p.inneschi[i], forza: vol * 8 }
+    if i == 3 && !p.periodico() {
+        v.batte = true
+        v.tasto = if hz > 5000.0 { 42 } else if hz > 2500.0 { 38 } else { 36 }
+    }
+    v
+}
+
+priv fn Vgm.guarda(v: Vgm, i: u64) -> Visto {
+    match v.macchina {
+        2 => {
+            let a = v.nes
+            let vol = a.volume(i)
+            if i == 4 { return Visto { suona: a.udibile(4), hz: 440.0, vol: 15, inneschi: a.dmc_inneschi, batte: true, tasto: colpo(((a.dmc_da / 64) % 256).to_u8()), forza: 110 } }
+            let hz = a.hz(i)
+            let r = Visto { suona: a.udibile(i), hz: hz, vol: vol, inneschi: a.c[i].inneschi, forza: vol * 8 }
+            if i < 2 { r.duty = a.c[i].duty }
+            if i == 3 {
+                r.batte = true
+                r.tasto = if hz > 60000.0 { 42 } else if hz > 6000.0 { 38 } else { 36 }
+            }
+            r
+        }
+        3 => guarda_psg(v.psg, i)
+        4 => {
+            if i > 5 { return guarda_psg(v.psg, i - 6) }
+            if i == 5 && v.fm.dac_on { return Visto { suona: v.fm.udibile(5), hz: 440.0, vol: 15, inneschi: v.fm.dac_inneschi, batte: true, tasto: colpo(v.fm.dac_id), forza: 110 } }
+            Visto { suona: v.fm.udibile(i), hz: v.fm.hz(i), vol: 15, inneschi: v.fm.c[i].inneschi, forza: v.fm.volume(i) * 8 }
+        }
+        _ => {
+            let c = v.apu.c[i]
+            let hz = v.apu.hz(i)
+            let r = Visto { suona: v.apu.udibile(i), hz: hz, vol: c.vol, inneschi: c.inneschi, forza: if i == 2 { (120 / std.num.max(v.apu.onda_vol.to_u32(), 1)).to_u8() } else { c.vol * 8 } }
+            if i < 2 { r.duty = c.duty }
+            if i == 3 {
+                r.batte = true
+                r.tasto = if hz > 60000.0 { 42 } else if hz > 6000.0 { 38 } else { 36 }
+            }
+            r
+        }
+    }
+}
+
+/// Da chiamare una volta per campione, prima di `campione`.
+pub fn Vgm.passo(mut v: Vgm) { if v.macchina == SEGA_16 { v.fm.passo() } }
+
+/// Prossimo campione di un canale, volume già pareggiato fra le macchine.
+pub fn Vgm.campione(mut v: Vgm, i: u64) -> f32 {
+    match v.macchina {
+        2 => v.nes.campione(i, v.rom)
+        3 => v.psg.campione(i) * 1.45
+        4 => if i < 6 { v.fm.campione(i, v.tavole) * 1.5 } else { v.psg.campione(i - 6) * 0.35 }
+        _ => v.apu.campione(i)
+    }
+}
+
+/// Volume generale; solo il Game Boy ne ha uno.
+pub fn Vgm.generale(v: Vgm) -> f32 {
+    if v.macchina != GAME_BOY { return 1.0 }
+    let n = v.apu.nr50
+    ((n & 7) + ((n >> 4) & 7) + 2).to_f32() / 16.0
 }
 
 priv fn mezzi_toni(hz: f32) -> f64 { 69.0 + 12.0 * std.f64.log2(hz.to_f64() / 440.0) }
@@ -48,58 +190,122 @@ priv fn mezzi_toni(hz: f32) -> f64 { 69.0 + 12.0 * std.f64.log2(hz.to_f64() / 44
 /// Rilegge il brano e ricava le note, per disegnarle e per lo studio.
 priv fn ricava(mut v: Vgm, fine: f64) -> Vec<NotaMidi> {
     let note: Vec<NotaMidi> = []
-    let aperta: [bool; 4] = [false, false, false, false]
-    let quale: [u64; 4] = [0, 0, 0, 0]
-    let visti: [u32; 4] = [0, 0, 0, 0]
-    let vol: [u8; 4] = [0, 0, 0, 0]
+    let aperta: [bool; 10] = [false; 10]
+    let quale: [u64; 10] = [0; 10]
+    let visti: [u32; 10] = [0; 10]
+    let vol: [u8; 10] = [0; 10]
+    let quanti = v.canali()
     let t: f64 = 0.0
     let k: u64 = 0
     while t <= fine {
         v.avanza(t)
-        for i in 0..4 {
-            let c = v.apu.c[i]
+        for i in 0..quanti {
+            let c = v.guarda(i)
             let nuovo = c.inneschi != visti[i]
             visti[i] = c.inneschi
-            let suona = v.apu.udibile(i)
-            let mt = if i == 3 { 0.0 } else { mezzi_toni(v.apu.hz(i)) }
-            let f: u8 = if i == 2 { (120 / std.num.max(v.apu.onda_vol.to_u32(), 1)).to_u8() } else { c.vol * 8 }
+            if !c.suona && !aperta[i] {
+                vol[i] = c.vol
+                continue
+            }
+            let mt = if c.batte { 0.0 } else { mezzi_toni(c.hz) }
             if aperta[i] {
                 let n = quale[i]
                 let eta = t - note[n].inizio
                 // Vibrato e portamento sotto 0,65 semitoni restano la stessa nota.
-                let cambia = i != 3 && (mt - note[n].tasto.to_f64()).abs() > 0.65
+                let cambia = c.batte != (note[n].programma == BATTITO) || (!c.batte && (mt - note[n].tasto.to_f64()).abs() > 0.65)
                 let ribattuta = nuovo && eta > 0.045 && c.vol >= vol[i]
-                if !suona || cambia || ribattuta {
+                if !c.suona || cambia || ribattuta {
                     note[n].durata = eta
                     aperta[i] = false
                 }
             }
-            if suona && !aperta[i] && note.len() < MAX_NOTE {
-                let hz = v.apu.hz(i)
-                let tasto: u8 = if i == 3 { if hz > 60000.0 { 42 } else if hz > 6000.0 { 38 } else { 36 } }
-                    else { std.num.clamp(mt + 0.5, 0.0, 127.0).to_u8() }
+            if c.suona && !aperta[i] && note.len() < MAX_NOTE {
+                let tasto: u8 = if c.batte { c.tasto } else { std.num.clamp(mt + 0.5, 0.0, 127.0).to_u8() }
                 aperta[i] = true
                 quale[i] = note.len()
-                note.push(NotaMidi { da_tick: k, a_tick: k, inizio: t, durata: 0.0, tasto: tasto, forza: f, canale: i.to_u8(), traccia: i.to_u32(), parte: i.to_u8(), duty: if i < 2 { c.duty } else { 255 } })
+                note.push(NotaMidi { da_tick: k, a_tick: k, inizio: t, durata: 0.0, tasto: tasto, forza: c.forza, canale: i.to_u8(), traccia: i.to_u32(), parte: i.to_u8(), duty: c.duty, programma: if c.batte { BATTITO } else { 0 } })
             }
             vol[i] = c.vol
         }
         k += 1
         t = k.to_f64() / 512.0
     }
-    for i in 0..4 { if aperta[i] { note[quale[i]].durata = std.num.max(fine - note[quale[i]].inizio, 0.0) } }
+    for i in 0..quanti { if aperta[i] { note[quale[i]].durata = std.num.max(fine - note[quale[i]].inizio, 0.0) } }
     v.torna()
     note
+}
+
+/// Nei brani di registri segna i colpi di batteria, al posto dello strumento.
+pub const BATTITO: u8 = 255
+
+/// Flusso di campioni verso il DAC del Mega Drive (comandi 0x90-0x95).
+@derive(Copy)
+priv struct Flusso { dac: bool = false, passo: u64 = 1, scarto: u64 = 0, hz: f64 = 8000.0 }
+
+@derive(Copy)
+priv struct Corsa { va: bool = false, chi: u64 = 0, p: u64 = 0, inizio: u64 = 0, resta: u64 = 0, tutti: u64 = 0, giro: bool = false, indietro: bool = false, quando: f64 = 0.0 }
+
+/// Scioglie il flusso in scritture singole fino al campione dato.
+priv fn scorri(mut regs: Vec<Reg>, mut c: Corsa, f: Flusso, banca: Vec<u8>, fino: u64) {
+    while c.va && c.quando < fino.to_f64() {
+        if c.resta == 0 {
+            if !c.giro || c.tutti == 0 {
+                c.va = false
+                return
+            }
+            c.resta = c.tutti
+            c.p = c.inizio
+        }
+        if c.p >= banca.len() || regs.len() >= MAX_REG {
+            c.va = false
+            return
+        }
+        regs.push(Reg { quando: c.quando.to_u32(), reg: 42, val: banca[c.p], chi: A_FM })
+        if c.indietro {
+            if c.p < f.passo { c.resta = 1 } else { c.p -= f.passo }
+        } else { c.p += f.passo }
+        c.resta -= 1
+        c.quando += VGM_HZ / f.hz
+    }
+}
+
+/// Numero facile da riconoscere per ogni punto della banca da cui parte un campione.
+priv fn numero_colpo(mut visti: Vec<u64>, p: u64) -> u8 {
+    for i in 0..visti.len() { if visti[i] == p { return i.to_u8() } }
+    if visti.len() < 200 { visti.push(p) }
+    (visti.len() - 1).to_u8()
+}
+
+priv fn orologio(d: [u8], p: u64, dove: u64, altrimenti: f64) -> f64 {
+    if dove + 4 > p { return 0.0 }
+    let x: u64 = 0
+    for k in 0..4 { x = x * 256 + d[dove + 3 - k].to_u64() }
+    x = x % 0x40000000
+    if x == 0 { 0.0 } else if x < 500_000 || x > 20_000_000 { altrimenti } else { x.to_f64() }
 }
 
 pub fn apri_vgm(d: [u8]) -> (Brano, Vgm) fails { MidiRotto } {
     if d.len() > MAX_BYTE { fail rotto(TROPPO, 0) }
     if basso(d, 0)? != 0x206d6756 { fail rotto(NON_MIDI, 0) }
     let ver = basso(d, 8)?
-    if ver < 0x161 || basso(d, 0x80)? == 0 { fail rotto(SENZA_GB, 0x80) }
-    let p = 0x34 + basso(d, 0x34)?
-    if p < 0x84 || p > d.len() { fail rotto(TRONCATO, 0x34) }
+    let salto = basso(d, 0x34)?
+    // Prima della versione 1.50 i dati partono sempre da 0x40.
+    let p = if ver < 0x150 || salto == 0 { 0x40 } else { 0x34 + salto }
+    if p < 0x40 || p > d.len() { fail rotto(TRONCATO, 0x34) }
+    let hz_psg = orologio(d, p, 0x0C, 3579545.0)
+    let hz_fm = if ver < 0x110 { orologio(d, p, 0x10, 7670453.0) } else { orologio(d, p, 0x2C, 7670453.0) }
+    let hz_gb = if ver < 0x161 { 0.0 } else { orologio(d, p, 0x80, 4194304.0) }
+    let hz_nes = if ver < 0x161 { 0.0 } else { orologio(d, p, 0x84, NES_HZ) }
+    if hz_psg + hz_fm + hz_gb + hz_nes == 0.0 { fail rotto(SENZA_GB, 0x0C) }
     let regs: Vec<Reg> = []
+    let blocchi: Vec<Blocco> = []
+    let banca: Vec<u8> = []
+    let pezzi: Vec<(u64, u64)> = []
+    let colpi: Vec<u64> = []
+    let quante: [u64; 7] = [0; 7]
+    let flussi: Vec<Flusso> = Vec.filled(256, Flusso {})
+    let corsa = Corsa {}
+    let pcm: u64 = 0
     let ora: u64 = 0
     let tot = d.len()
     loop {
@@ -110,9 +316,24 @@ pub fn apri_vgm(d: [u8]) -> (Brano, Vgm) fails { MidiRotto } {
         if c == 0x66 { break }
         if c == 0x67 {
             if tot - p < 6 { fail rotto(TRONCATO, qui) }
+            let tipo = d[p + 1]
             let n = basso(d, p + 2)? % 0x80000000
             p += 6
+            let da = p
             salta(mut p, tot, n)?
+            if tipo == 0 && hz_fm > 0.0 {
+                pezzi.push((banca.len(), n))
+                for k in da..p { banca.push(d[k]) }
+            }
+            if tipo == 0xC2 && n > 2 && blocchi.len() < 65536 {
+                let dove = d[da].to_u32() + d[da + 1].to_u32() * 256
+                let b: Vec<u8> = []
+                let quanti = std.num.min(p, da + 2 + 32768)
+                for k in (da + 2)..quanti { b.push(d[k]) }
+                let k = blocchi.len()
+                regs.push(Reg { quando: ora.to_u32(), reg: (k / 256).to_u8(), val: (k % 256).to_u8(), chi: A_MEMORIA })
+                blocchi.push(Blocco { da: dove, dati: move b })
+            }
             continue
         }
         // Quanti byte seguono ogni comando, anche di altri circuiti: si saltano.
@@ -122,19 +343,106 @@ pub fn apri_vgm(d: [u8]) -> (Brano, Vgm) fails { MidiRotto } {
             else if c < 0x40 { 1 } else if c < 0x4F { 2 } else if c < 0x51 { 1 } else if c < 0x60 { 2 }
             else if c < 0xA0 { fail rotto(EVENTO, qui) } else if c < 0xC0 { 2 } else if c < 0xE0 { 3 } else { 4 }
         if n > tot - p { fail rotto(TRONCATO, qui) }
-        if c == 0x61 { ora += d[p].to_u64() + d[p + 1].to_u64() * 256 }
-        if c == 0x62 { ora += 735 }
-        if c == 0x63 { ora += 882 }
-        if c >= 0x70 && c < 0x80 { ora += c - 0x6F }
-        if c >= 0x80 && c < 0x90 { ora += c - 0x80 }
-        if c == 0xB3 && d[p] < 48 { regs.push(Reg { quando: ora.to_u32(), reg: d[p], val: d[p + 1] }) }
+        let attesa: u64 = 0
+        if c == 0x61 { attesa = d[p].to_u64() + d[p + 1].to_u64() * 256 }
+        if c == 0x62 { attesa = 735 }
+        if c == 0x63 { attesa = 882 }
+        if c >= 0x70 && c < 0x80 { attesa = c - 0x6F }
+        if c >= 0x80 && c < 0x90 {
+            attesa = c - 0x80
+            if pcm < banca.len() {
+                regs.push(Reg { quando: ora.to_u32(), reg: 42, val: banca[pcm], chi: A_FM })
+                pcm += 1
+            }
+        }
+        if n == 0 || attesa > 0 {
+            if corsa.va { scorri(mut regs, mut corsa, flussi[corsa.chi], banca, ora + attesa) }
+            ora += attesa
+        }
+        let chi: u8 = if c == 0xB3 && hz_gb > 0.0 && d[p] < 48 { A_GB } else if c == 0xB4 && hz_nes > 0.0 && d[p] < 24 { A_NES }
+            else if c == 0x50 && hz_psg > 0.0 { A_PSG } else if c == 0x52 && hz_fm > 0.0 { A_FM } else if c == 0x53 && hz_fm > 0.0 { A_FM2 } else { 255 }
+        if chi != 255 {
+            quante[chi.to_u64()] += 1
+            regs.push(if chi == A_PSG { Reg { quando: ora.to_u32(), reg: 0, val: d[p], chi: chi } } else { Reg { quando: ora.to_u32(), reg: d[p], val: d[p + 1], chi: chi } })
+        }
+        if c == 0xE0 {
+            pcm = basso(d, p)?
+            if hz_fm > 0.0 { regs.push(Reg { quando: ora.to_u32(), reg: 0, val: numero_colpo(mut colpi, pcm), chi: A_COLPO }) }
+        }
+        if c >= 0x90 && c <= 0x95 && hz_fm > 0.0 {
+            let s = d[p].to_u64()
+            if c == 0x90 { flussi[s].dac = d[p + 1] == 2 && d[p + 2] == 0 && d[p + 3] == 42 }
+            if c == 0x91 {
+                flussi[s].passo = std.num.max(d[p + 2].to_u64(), 1)
+                flussi[s].scarto = d[p + 3].to_u64()
+            }
+            if c == 0x92 { flussi[s].hz = std.num.clamp(basso(d, p + 1)?.to_f64(), 100.0, 44100.0) }
+            if c == 0x94 && (s == 255 || s == corsa.chi) { corsa.va = false }
+            let parte = false
+            let inizio: u64 = 0
+            let quanti: u64 = 0
+            let modo: u64 = 0
+            if c == 0x93 {
+                parte = true
+                inizio = basso(d, p + 1)?
+                if inizio == 0xFFFFFFFF { inizio = corsa.p }
+                modo = d[p + 5].to_u64()
+                quanti = basso(d, p + 6)?
+                match modo % 16 {
+                    1 => {}
+                    2 => quanti = (quanti.to_f64() * flussi[s].hz / 1000.0).to_u64()
+                    3 => quanti = if inizio < banca.len() { (banca.len() - inizio) / flussi[s].passo } else { 0 }
+                    _ => quanti = corsa.tutti
+                }
+            }
+            if c == 0x95 {
+                let k = d[p + 1].to_u64() + d[p + 2].to_u64() * 256
+                if k < pezzi.len() {
+                    parte = true
+                    let (x, y) = pezzi[k]
+                    inizio = x
+                    quanti = y / flussi[s].passo
+                    modo = (d[p + 3] & 1).to_u64() * 128 + (d[p + 3] & 16).to_u64()
+                }
+            }
+            if parte && flussi[s].dac {
+                let da = inizio + flussi[s].scarto
+                let indietro = (modo & 16) != 0
+                if indietro && quanti > 0 { da += (quanti - 1) * flussi[s].passo }
+                corsa = Corsa { va: true, chi: s, p: da, inizio: da, resta: quanti, tutti: quanti, giro: modo >= 128, indietro: indietro, quando: ora.to_f64() }
+                regs.push(Reg { quando: ora.to_u32(), reg: 0, val: numero_colpo(mut colpi, da), chi: A_COLPO })
+            }
+        }
         p += n
         // Oltre un'ora non è un brano.
-        if ora > 158_760_000 { fail rotto(TROPPO, qui) }
+        if ora > 158_760_000 || regs.len() >= MAX_REG { fail rotto(TROPPO, qui) }
     }
+    // Se i circuiti sono più d'uno conta il principale; quelli del Mega Drive suonano insieme.
+    let macchina = if quante[3] + quante[4] > 0 { SEGA_16 } else if quante[0] > 0 && quante[0] >= quante[1] && quante[0] >= quante[2] { GAME_BOY }
+        else if quante[1] > 0 && quante[1] >= quante[2] { NINTENDO } else if quante[2] > 0 { SEGA_8 }
+        else if hz_gb > 0.0 { GAME_BOY } else if hz_nes > 0.0 { NINTENDO } else { SEGA_8 }
     let durata = ora.to_f64() / VGM_HZ
-    let v = Vgm { regs: move regs }
+    let v = Vgm { regs: move regs, macchina: macchina, blocchi: move blocchi }
+    if macchina == NINTENDO { v.prepara_nes(hz_nes) }
+    if hz_psg > 0.0 { v.psg.hz_base = hz_psg }
+    if ver >= 0x110 && macchina != GAME_BOY {
+        let prese = d[0x28].to_u32() + d[0x29].to_u32() * 256
+        let largo = d[0x2A].to_u32()
+        if prese > 0 && largo >= 8 && largo <= 24 {
+            v.psg.prese = prese
+            v.psg.largo = largo
+        }
+    }
+    if macchina == SEGA_16 {
+        v.fm.hz_base = hz_fm
+        v.tavole = tavole_fm()
+    }
     let note = ricava(mut v, durata)
     if note.len() == 0 { fail rotto(SENZA_NOTE, tot) }
-    (Brano { note: move note, durata: durata, tracce: 4, formato: 9 }, move v)
+    (Brano { note: move note, durata: durata, tracce: v.canali().to_u32(), formato: 9 }, move v)
+}
+
+pub fn Vgm.prepara_nes(mut v: Vgm, hz: f64) {
+    v.nes = Nes.nuovo((hz - NES_PAL).abs() < 20000.0, hz)
+    v.rom = Vec.filled(32768, 0x55)
 }

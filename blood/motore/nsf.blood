@@ -1,0 +1,89 @@
+/// File NSF: il programma musicale di un gioco per NES. Come per i GBS lo si fa girare una volta sola
+/// e si annota ogni scrittura sul circuito audio. I circuiti aggiunti nelle cartucce non si sentono.
+namespace motore
+
+priv const RIPOSO6: u32 = 0x5FF0
+/// Lavoro massimo del processore per un brano, in cicli occupati.
+priv const LAVORO6: u64 = 130_000_000
+
+priv fn Cpu65.riposa(c: Cpu65) -> bool { c.pc == RIPOSO6 }
+
+/// `brano` parte da 0. Restituisce note e registri per al massimo `secondi`.
+pub fn apri_nsf(d: [u8], brano: u32, secondi: u32) -> (Brano, Vgm) fails { MidiRotto } {
+    let n = d.len()
+    if n > MAX_BYTE { fail rotto(TROPPO, 0) }
+    if n <= 0x80 { fail rotto(GBS_ROTTO, 5) }
+    let brani = d[6].to_u32()
+    let carico = due(d, 8)
+    let avvio = due(d, 10)
+    let play = due(d, 12)
+    if brani == 0 || brano >= brani { fail rotto(GBS_ROTTO, 6) }
+    if carico < 0x6000 || avvio < 0x6000 || play < 0x6000 { fail rotto(GBS_ROTTO, 8) }
+    let pal = (d[0x7A] & 3) == 1
+    let hz = if pal { NES_PAL } else { NES_HZ }
+    let dentro = n - 0x80
+    let a_banchi = false
+    for k in 0..8 { if d[0x70 + k] != 0 { a_banchi = true } }
+    if carico < 0x8000 && !a_banchi { fail rotto(GBS_ROTTO, 8) }
+    let scarto: u64 = if a_banchi { (carico % 4096).to_u64() } else { (carico - 0x8000).to_u64() }
+    let banchi = std.num.max((scarto + dentro + 4095) / 4096, 8)
+    if banchi > 1024 { fail rotto(TROPPO, 0) }
+    let rom: Vec<u8> = Vec.filled(banchi * 4096, 0)
+    for i in 0..dentro { rom[scarto + i] = d[0x80 + i] }
+    let c = Cpu65 { hz: hz, rom: move rom, ram: Vec.filled(2048 + 8192, 0), banchi: banchi, a_banchi: a_banchi, nes: Nes.nuovo(pal, hz), nota: Vec.filled(32768, 0x55), pc: avvio }
+    for k in 0..8 { c.finestre[k] = if a_banchi { d[0x70 + k].to_u64() % banchi } else { k } }
+    for r in 0..20 { c.scrivi(0x4000 + r.to_u32(), 0) }
+    c.scrivi(0x4015, 15)
+    c.scrivi(0x4017, 64)
+    c.a = brano
+    c.x = if pal { 1 } else { 0 }
+    c.spingi(RIPOSO6)
+
+    // Microsecondi fra due chiamate di `play`; zero vuol dire uno schermo.
+    let us = if pal { due(d, 0x78) } else { due(d, 0x6E) }
+    let fra: u64 = if us < 200 { if pal { 33247 } else { 29781 } } else { (us.to_f64() * hz / 1000000.0).to_u64() }
+    let fine = (std.num.clamp(secondi, 1, 600).to_f64() * hz).to_u64()
+    let lavoro: u64 = 0
+    // Avvio: due secondi al massimo. Chi non torna resta in sottofondo fra una chiamata e l'altra.
+    while !c.riposa() && !c.guasto && c.cicli < 3_600_000 { c.avanti() }
+    lavoro += c.cicli
+    let prossima = c.cicli
+    while c.cicli < fine && !c.guasto && lavoro < LAVORO6 {
+        if c.cicli < prossima {
+            if c.riposa() { c.cicli = prossima } else {
+                let da = c.cicli
+                while c.cicli < prossima && !c.guasto && !c.riposa() { c.avanti() }
+                lavoro += c.cicli - da
+                continue
+            }
+        }
+        prossima += fra
+        if prossima < c.cicli { prossima = c.cicli }
+        let torna = c.pc
+        let livello = c.sp
+        let (a, x, y, p) = (c.a, c.x, c.y, c.p)
+        c.spingi(torna)
+        c.pc = play
+        let da = c.cicli
+        while !(c.pc == torna && c.sp == livello) && !c.guasto {
+            c.avanti()
+            if c.cicli - da > 1_800_000 { c.guasto = true }
+        }
+        c.a = a
+        c.x = x
+        c.y = y
+        c.p = p
+        lavoro += c.cicli - da
+    }
+    // Fermato prima del previsto: si tiene quello che c'è, se c'è.
+    let bloccato = c.guasto
+    let durata = (std.num.min(c.cicli, fine).to_f64() / hz * VGM_HZ).to_u64().to_f64() / VGM_HZ
+    let v = Vgm { regs: std.mem.take(mut c.regs), macchina: NINTENDO, blocchi: std.mem.take(mut c.blocchi) }
+    v.prepara_nes(hz)
+    let note = ricava(mut v, durata)
+    if note.len() == 0 { fail rotto(if bloccato { GBS_FERMO } else { SENZA_NOTE }, c.pc.to_u64()) }
+    let ultima: f64 = 0.0
+    for x in note { ultima = std.num.max(ultima, x.inizio + x.durata) }
+    if ultima + 1.0 < durata { durata = ((ultima + 1.0) * VGM_HZ).to_u64().to_f64() / VGM_HZ }
+    (Brano { note: move note, durata: durata, tracce: 5, formato: 11 }, move v)
+}

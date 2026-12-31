@@ -50,7 +50,11 @@ with sync_playwright() as p:
     with g.expect_download(timeout=60000) as x: g.click('#wav')
     w = open(x.value.path(), 'rb').read(); s = struct.unpack(f'<{(len(w) - 44) // 2}h', w[44:]); q = len(s) / 48000; dur = g.evaluate("+document.querySelector('#barra').max")
     vero(w[:4] == b'RIFF' and struct.unpack('<I', w[40:44])[0] == len(w) - 44 and dur < q < dur + 2.5, f'WAV: {q:.1f} s per un brano di {dur:.1f}'); vero(max(s) > 3000 and max(abs(v) for v in s[-2000:]) < 50 and any(abs(v) > 300 for v in s[:12000]), f'WAV: livello {max(s)}, coda in silenzio')
+    # Le altre macchine: brano, canali, suono, onde dal vivo
+    for v, tit, n in [('prova-nes.vgm', 'Registri NES', 5), ('prova-sms.vgm', 'Registri Master System', 4), ('prova-md.vgm', 'Registri Mega Drive', 10), ('prova.nsf', None, 5)]:
+        g.select_option('#esempi', v); att(900); k = g.locator('.can').count(); vero(k == n and (tit is None or testo('#titolo') == tit) and g.is_hidden('#quiMani'), f'{v}: {k} canali, ' + testo('#esito')); g.select_option('#modo', '1'); g.click('#play'); att(3000); a = pos(); q = colori(); foto(v.replace('.', '-')); att(400); va(pos() > a and q > 6, f'{v}: suona, onde disegnate ({q} colori)'); g.click('#play'); g.select_option('#modo', '0')
     # Inglese
+    g.select_option('#esempi', 'prova.mid'); att(500)
     g.select_option('#lingua', 'en'); att(200); vero(testo('#play') == 'Play' and 'Mute' in testo('#canali') and testo('#impo') == 'Settings', 'inglese'); foto('inglese'); resti = g.evaluate("""async()=>{const m=await import('./lingua.js');return document.body.innerText.split('\\n').map(x=>x.trim()).filter(x=>x&&!m.manca(x)&&/[a-z]{4}/.test(x)&&m.t(x)!==x)}"""); vero(not resti, f'niente italiano rimasto: {resti[:8]}')
     g.reload(); g.wait_for_selector('#play:enabled'); vero(testo('#play') == 'Play' and 'Four channels' in testo('#titolo'), 'lingua ricordata: ' + testo('#titolo')); g.click('#impo'); g.select_option('#lingua', 'it')
     # Senza rete: il server si spegne davvero.

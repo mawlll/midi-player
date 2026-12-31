@@ -20,11 +20,11 @@ class Voce extends AudioWorkletProcessor {
     const e = this.e;
     if (m.tracce !== undefined) { this.tr = Math.min(16, m.tracce); if (this.h) e.sy_mot_set(this.h, 21, 0, this.tr ? 1 : 0); return; }
     if (m.apri) {
-      const d = m.apri, p = e.blood_alloc(d.length, 16) >>> 0, q = e.blood_alloc(36, 16) >>> 0;
+      const d = m.apri, p = e.blood_alloc(d.length, 16) >>> 0, q = e.blood_alloc(40, 16) >>> 0;
       if (!p || !q) throw new Error('memoria finita');
       new Uint8Array(e.memory.buffer, p, d.length).set(d);
-      const h = e.sy_mot_apri(p, d.length, 0, 180, q, 9);
-      e.blood_free(p, d.length); e.blood_free(q, 36);
+      const h = e.sy_mot_apri(p, d.length, 0, 180, q, 10);
+      e.blood_free(p, d.length); e.blood_free(q, 40);
       if (h) { if (this.h) e.sy_mot_chiudi(this.h); this.h = h; }
     } else if (!this.h) return;
     else if (m.set) for (const [c, i, v] of m.set) e.sy_mot_set(this.h, c, i, v);

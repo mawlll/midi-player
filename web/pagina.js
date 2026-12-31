@@ -196,7 +196,7 @@ function disegna() {
   g.fillStyle = '#25303d'; for (let k = da; k < a; k++) if (NERO(k)) g.fillRect(tasti[k].x, 0, tasti[k].l, y0);
   for (const x of attive) x.length = 0;
   const modo = quale(), daScrivere = []; if (brano) {
-    const n = brano.note, scritte = modo ? 0 : +$('#scritte').value, mani = +$('#mani').value; g.fillStyle = '#6c7c8f';
+    const n = brano.note, scritte = modo ? 0 : +$('#scritte').value, mani = brano.vgm ? 0 : +$('#mani').value; g.fillStyle = '#6c7c8f';
     for (const b of brano.battute) { if (b > pos + VISTA) break; if (b >= pos) g.fillRect(0, Math.round(y0 - (b - pos) * px), W, Math.max(1, D)); }
     if (ripeti) { g.fillStyle = '#ffd34d'; for (const b of ripeti) if (b >= pos && b < pos + VISTA) g.fillRect(0, y0 - (b - pos) * px - D, W, 2 * D); }
     for (let c = canali.length - 1; c >= 0; c--) {

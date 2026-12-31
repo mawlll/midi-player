@@ -114,7 +114,7 @@ priv fn onde_pronte() -> [[f32; 32]; 7] {
 
 /// La batteria (canale MIDI 10) è rumore in qualunque canale finisca.
 pub fn Motore.batte(m: Motore, n: NotaMidi) -> bool {
-    if m.ha_vgm { n.canale == 3 } else { n.canale == 9 || tamburi(m.timbro[m.canale_di(n)]) }
+    if m.ha_vgm { n.programma == BATTITO } else { n.canale == 9 || tamburi(m.timbro[m.canale_di(n)]) }
 }
 
 priv fn tamburi(t: u8) -> bool { t == 2 || t == BATTERIA }
@@ -289,16 +289,16 @@ pub fn Motore.vai(mut m: Motore, t: f64) {
 priv fn suono_vgm(mut m: Motore, avanti: bool) -> f32 {
     let p = m.pos
     if avanti { m.vgm.avanza(p) }
+    m.vgm.passo()
     let s: f32 = 0.0
-    for i in 0..4 {
-        let x = m.vgm.apu.campione(i)
+    for i in 0..m.quanti {
+        let x = m.vgm.campione(i)
         if !m.muto[i] && !m.studio[i] {
             s += x * m.vol[i]
             if m.disegna { m.somme[i] += x * m.vol[i] }
         }
     }
-    let n = m.vgm.apu.nr50
-    s * ((n & 7) + ((n >> 4) & 7) + 2).to_f32() / 16.0
+    s * m.vgm.generale()
 }
 
 pub fn Motore.rendi(mut m: Motore, mut out: [f32]) {
@@ -450,7 +450,7 @@ priv fn Motore.vesti(mut m: Motore) {
         let p = x.parte.to_u64()
         if quante[p] == 0.0 {
             programma[p] = x.programma
-            batte[p] = if m.ha_vgm { x.canale == 3 } else { x.canale == 9 }
+            batte[p] = if m.ha_vgm { x.programma == BATTITO } else { x.canale == 9 }
             let c = m.parti[p].to_u64()
             if batte[p] { colpi[c] = true } else {
                 // Lo strumento è quello della prima parte che arriva sul canale.
@@ -470,9 +470,12 @@ priv fn Motore.vesti(mut m: Motore) {
         if grave == 99 || somma[p] / quante[p] < somma[grave] / quante[grave] { grave = p }
     }
     if m.ha_vgm {
-        m.timbro[2] = basso
-        m.duty[2] = 0
-        m.timbro[3] = batteria
+        // Basso e rumore hanno un posto fisso su ogni macchina; sul Mega Drive il basso è la parte più grave.
+        let b: u64 = if m.vgm.macchina == SEGA_16 { if grave < 6 { grave } else { 0 } } else { 2 }
+        m.timbro[b] = basso
+        m.duty[b] = 0
+        m.timbro[if m.vgm.macchina == SEGA_16 { 9 } else { 3 }] = batteria
+        if m.vgm.macchina == NINTENDO { m.timbro[4] = batteria }
         return
     }
     if tante > 1 {
@@ -485,17 +488,34 @@ priv fn Motore.vesti(mut m: Motore) {
     for c in 0..CANALI { if colpi[c] && melodiche[c] == 0 { m.timbro[c] = batteria } }
 }
 
+/// Timbri che descrivono i circuiti di ogni macchina, quando suona l'originale.
+priv fn Motore.originali(mut m: Motore) {
+    for i in 0..m.quanti {
+        m.duty[i] = 2
+        m.timbro[i] = match m.vgm.macchina {
+            2 => if i < 2 { 0 } else if i == 2 { 3 } else if i == 3 { 2 } else { BATTERIA }
+            4 => if i < 6 { 10 } else if i < 9 { 17 } else { 2 }
+            _ => if i < 3 { 17 } else { 2 }
+        }
+    }
+}
+
+priv fn e_nsf(d: [u8]) -> bool { d.len() >= 5 && d[0] == 'N' && d[1] == 'E' && d[2] == 'S' && d[3] == 'M' && d[4] == 26 }
+
 priv fn e_gbs(d: [u8]) -> bool { d.len() >= 4 && d[0] == 'G' && d[1] == 'B' && d[2] == 'S' }
 
 pub fn apri_motore(d: [u8], brano: u32, secondi: u32) -> Motore fails { MidiRotto } {
     let gbs = e_gbs(d)
-    if gbs || (d.len() >= 4 && d[0] == 'V' && d[1] == 'g' && d[2] == 'm' && d[3] == ' ') {
-        let (b, v) = if gbs { apri_gbs(d, brano, secondi)? } else { apri_vgm(d)? }
+    let nsf = e_nsf(d)
+    if gbs || nsf || (d.len() >= 4 && d[0] == 'V' && d[1] == 'g' && d[2] == 'm' && d[3] == ' ') {
+        let (b, v) = if gbs { apri_gbs(d, brano, secondi)? } else if nsf { apri_nsf(d, brano, secondi)? } else { apri_vgm(d)? }
         let m = Motore { b: move b, ha_vgm: true, vgm: move v, voci: [Voce {}; 64], parti: [0; 64], quanti: 4, timbro: [0; 16], duty: [2; 16], onde: onde_pronte(), corde: Vec.filled(VOCI * CORDA, 0.0) }
-        for i in 0..4 { m.parti[i] = i.to_u8() }
+        m.quanti = m.vgm.canali()
+        for i in 0..m.quanti { m.parti[i] = i.to_u8() }
         m.timbro[2] = 1
         m.duty[2] = 0
         m.timbro[3] = 2
+        if m.vgm.macchina != GAME_BOY { m.originali() }
         return m
     }
     let b = apri_midi(d)?
@@ -520,15 +540,20 @@ pub fn mot_canali(h: u64, mut out: [f64]) -> u32 {
     1
 }
 
-/// `brano` e `secondi` contano solo per i GBS.
-/// `esito`: codice, posizione, note, tracce, formato (9 = VGM, 10 = GBS), durata in ms, battute, brani nel file, primo brano.
+/// `brano` e `secondi` contano solo per GBS e NSF.
+/// `esito`: codice, posizione, note, tracce, formato (9 = VGM, 10 = GBS, 11 = NSF), durata in ms, battute, brani nel file, primo brano,
+/// macchina (0 MIDI, 1 Game Boy, 2 NES, 3 Master System, 4 Mega Drive) se c'è un decimo posto.
 @export("sy_mot_apri")
 pub fn mot_apri(d: [u8], brano: u32, secondi: u32, mut esito: [u32]) -> u64 {
     if esito.len() < 9 { return 0 }
-    for i in 0..9 { esito[i] = 0 }
+    for i in 0..esito.len() { esito[i] = 0 }
     if e_gbs(d) && d.len() > 0x70 {
         esito[7] = d[4].to_u32()
         esito[8] = if d[5] > 0 && d[5] <= d[4] { d[5].to_u32() - 1 } else { 0 }
+    }
+    if e_nsf(d) && d.len() > 0x80 {
+        esito[7] = d[6].to_u32()
+        esito[8] = if d[7] > 0 && d[7] <= d[6] { d[7].to_u32() - 1 } else { 0 }
     }
     let r: Result<Motore, MidiRotto> = try { .Ok(apri_motore(d, brano, secondi)?) } catch { e => .Err(e) }
     match move r {
@@ -543,6 +568,7 @@ pub fn mot_apri(d: [u8], brano: u32, secondi: u32, mut esito: [u32]) -> u64 {
             esito[4] = m.b.formato
             esito[5] = if m.b.durata < 4000000.0 { (m.b.durata * 1000.0).to_u32() } else { std.u32.MAX }
             esito[6] = m.b.battute.len().to_u32()
+            if esito.len() > 9 { esito[9] = if m.ha_vgm { m.vgm.macchina.to_u32() } else { 0 } }
             match std.hot.try_box_new<Motore>(move m) {
                 .Ok(h) => h
                 .Err(_) => {
@@ -670,6 +696,7 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
             m.suoni = std.num.clamp(v, 0.0, 9.0).to_u8()
             m.originale = m.suoni == 0
             m.vesti()
+            if m.ha_vgm && m.originale && m.vgm.macchina != GAME_BOY { m.originali() }
             m.assegna_mani()
             let p = m.pos
             m.vai(p)

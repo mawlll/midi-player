@@ -123,12 +123,39 @@ pub fn scrivi_vgm(v: Vgm, durata: f64, mut out: [u8]) -> u64 {
             ora += k
         }
         if ultimo { break }
-        if p + 3 <= spazio {
-            out[p] = 0xB3
-            out[p + 1] = v.regs[i].reg
-            out[p + 2] = v.regs[i].val
+        let r = v.regs[i]
+        if r.chi == A_MEMORIA {
+            let k = r.reg.to_u64() * 256 + r.val.to_u64()
+            let b = v.blocchi[k].dati.len()
+            if p + 9 + b <= spazio {
+                out[p] = 0x67
+                out[p + 1] = 0x66
+                out[p + 2] = 0xC2
+                for q in 0..4 { out[p + 3 + q] = (((b + 2) >> (q * 8)) & 255).to_u8() }
+                out[p + 7] = (v.blocchi[k].da & 255).to_u8()
+                out[p + 8] = ((v.blocchi[k].da >> 8) & 255).to_u8()
+                for q in 0..b { out[p + 9 + q] = v.blocchi[k].dati[q] }
+            }
+            p += 9 + b
+        } else if r.chi == A_PSG {
+            if p + 2 <= spazio {
+                out[p] = 0x50
+                out[p + 1] = r.val
+            }
+            p += 2
+        } else if r.chi != A_COLPO {
+            if p + 3 <= spazio {
+                out[p] = match r.chi {
+                    1 => 0xB4
+                    3 => 0x52
+                    4 => 0x53
+                    _ => 0xB3
+                }
+                out[p + 1] = r.reg
+                out[p + 2] = r.val
+            }
+            p += 3
         }
-        p += 3
         i += 1
     }
     if p + 1 <= spazio {
@@ -137,7 +164,15 @@ pub fn scrivi_vgm(v: Vgm, durata: f64, mut out: [u8]) -> u64 {
         for k in 0..256 { out[k] = if k < 12 { testa[k] } else { 0 } }
         for k in 0..4 { out[0x18 + k] = ((fine >> (k * 8)) & 255).to_u8() }
         out[0x34] = 0xCC
-        out[0x82] = 0x40
+        if v.macchina == GAME_BOY { out[0x82] = 0x40 }
+        if v.macchina == NINTENDO { scrivi_hz(mut out, 0x84, v.nes.hz_base) }
+        if v.macchina >= SEGA_8 { scrivi_hz(mut out, 0x0C, v.psg.hz_base) }
+        if v.macchina == SEGA_16 { scrivi_hz(mut out, 0x2C, v.fm.hz_base) }
     }
     p + 1
+}
+
+priv fn scrivi_hz(mut out: [u8], dove: u64, hz: f64) {
+    let x = hz.to_u64()
+    for k in 0..4 { out[dove + k] = ((x >> (k * 8)) & 255).to_u8() }
 }
