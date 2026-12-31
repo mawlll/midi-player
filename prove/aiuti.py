@@ -67,7 +67,10 @@ with sync_playwright() as p:
     # Senza rete: il server si spegne davvero.
     ok = g.evaluate("navigator.serviceWorker?Promise.race([navigator.serviceWorker.ready.then(()=>true),new Promise(r=>setTimeout(r,15000,false))]):false")
     if ok:
-        g.reload(); g.wait_for_selector('#play:enabled'); srv.terminate(); srv.wait(); g.reload(); g.wait_for_selector('#play:enabled', timeout=15000); vero('302 note' in testo('#esito'), 'server spento: pagina e brano si aprono lo stesso'); g.select_option('#esempi', 'prova.gbs'); att(1200); vero(testo('#titolo') == 'Brano di prova', 'e anche gli altri brani'); srv = accendi()
+        g.reload(); g.wait_for_selector('#play:enabled'); srv.terminate(); srv.wait(); g.reload(); g.wait_for_selector('#play:enabled', timeout=15000)
+        try: g.wait_for_function("document.querySelector('#esito').textContent.includes('302 note')", timeout=10000)  # Firefox ricorda il pulsante attivo e non aspetta il brano
+        except Exception: pass
+        vero('302 note' in testo('#esito'), 'server spento: pagina e brano si aprono lo stesso: ' + testo('#esito')); g.select_option('#esempi', 'prova.gbs'); att(1200); vero(testo('#titolo') == 'Brano di prova', 'e anche gli altri brani'); srv = accendi()
     else: vero(False, 'uso senza rete non disponibile')
     err = [x for x in err if 'ERR_CONNECTION' not in x and 'Could not connect' not in x]
     for (W, H) in [(375, 740), (740, 375), (320, 568)]:
