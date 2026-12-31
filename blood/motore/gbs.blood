@@ -91,7 +91,7 @@ pub fn apri_gbs(d: [u8], brano: u32, secondi: u32) -> (Brano, Vgm) fails { MidiR
     let limite = std.num.min(c.cicli, fine)
     let bloccato = c.guasto
     let durata = (limite * 44100 / SECONDO).to_f64() / VGM_HZ
-    let v = Vgm { regs: std.mem.take(mut c.regs) }
+    let v = Vgm { regs: std.mem.take(mut c.regs), avvisi: if c.cicli < fine { 4 } else { 0 } }
     let note = ricava(mut v, durata)
     if note.len() == 0 { fail rotto(if bloccato { GBS_FERMO } else { SENZA_NOTE }, c.pc.to_u64()) }
     // Brano finito prima del tempo: un secondo di coda e basta.
@@ -139,7 +139,7 @@ pub fn scrivi_vgm(v: Vgm, durata: f64, mut out: [u8]) -> u64 {
             p += 9 + b
         } else if r.chi == A_PSG {
             if p + 2 <= spazio {
-                out[p] = 0x50
+                out[p] = if r.reg == 1 { 0x4F } else { 0x50 }
                 out[p + 1] = r.val
             }
             p += 2

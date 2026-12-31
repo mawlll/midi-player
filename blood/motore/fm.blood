@@ -73,6 +73,10 @@ pub struct Fm {
     eg_acc: f32 = 0.0
     eg_n: u32 = 0
     eg_ora: bool = false
+    /// Durante un salto gli inviluppi si recuperano un canale alla volta, solo quando serve.
+    salto: bool = false
+    salto_da: f64 = 0.0
+    fatto: [u32; 6] = [0; 6]
     ora: f64 = 0.0
     dac_on: bool = false
     dac: f32 = 0.0
@@ -160,6 +164,10 @@ priv fn Fm.premuto(a: Fm, i: u64) -> bool {
 
 pub fn Fm.scrivi(mut a: Fm, porta: u64, r: u32, v: u8) {
     let x = v.to_u32()
+    if a.salto && (r >= 39 && r <= 40 || r >= 48) {
+        if r == 39 { a.recupera(2) } else if r == 40 { if x % 4 != 3 { a.recupera((if x % 8 > 3 { x % 8 - 1 } else { x % 8 }).to_u64()) } }
+            else if r % 4 != 3 { a.recupera(if r >= 168 && r < 176 { 2 } else { porta * 3 + (r % 4).to_u64() }) }
+    }
     if r < 48 {
         if porta != 0 { return }
         if r == 34 {
@@ -270,6 +278,57 @@ priv fn Oper.inviluppo(mut o: Oper, n: u32) {
     if o.stato == CALO && o.att >= o.sl { o.stato = TENUTA }
 }
 
+/// Gli stessi passi di `inviluppo`, dal tempo `da` escluso al tempo `a`, saltando quelli in cui non cambia nulla.
+priv fn Oper.corri(mut o: Oper, da: u32, a: u32) {
+    let n = da + 1
+    while n <= a {
+        if o.stato != ATTACCO && o.att >= MUTO { return }
+        let v = o.velocita(match o.stato {
+            0 => o.ar
+            1 => o.dr
+            2 => o.sr
+            _ => o.rr
+        })
+        if v < 2 { return }
+        if v < 48 {
+            let g = (1u32 << (11 - v / 4)) - 1
+            n = (n + g) & (0xFFFFFFFF ^ g)
+            if n > a { return }
+        }
+        o.inviluppo(n)
+        n += 1
+    }
+}
+
+priv fn Fm.meta(a: Fm) -> f64 { a.eg_acc.to_f64() + std.num.max(a.ora - a.salto_da, 0.0) * a.hz_base / 432.0 }
+
+priv fn Fm.recupera(mut a: Fm, i: u64) {
+    let n = a.eg_n + a.meta().to_u32()
+    let da = a.fatto[i]
+    if n <= da { return }
+    for k in 0..4 { a.c[i].o[k].corri(da, n) }
+    a.fatto[i] = n
+}
+
+pub fn Fm.inizia_salto(mut a: Fm) {
+    a.salto = true
+    a.salto_da = a.ora
+    a.fatto = [a.eg_n; 6]
+}
+
+pub fn Fm.finisci_salto(mut a: Fm) {
+    for i in 0..6 { a.recupera(i) }
+    let m = a.meta()
+    a.eg_n = (a.eg_n + m.to_u32()) % 1_073_741_824
+    a.eg_acc = (m - std.f64.floor(m)).to_f32()
+    if a.lfo_on {
+        let g = a.lfo.to_f64() + (a.ora - a.salto_da) * LFO_HZ[a.lfo_hz].to_f64()
+        a.lfo = std.num.min((g - std.f64.floor(g)).to_f32(), 0.9999)
+    }
+    if a.ora - a.dac_ult > 0.05 { a.dac_media = a.dac }
+    a.salto = false
+}
+
 /// Da chiamare una volta per campione, prima dei canali.
 pub fn Fm.passo(mut a: Fm) {
     if a.lfo_on {
@@ -368,5 +427,6 @@ pub fn Fm.campione(mut a: Fm, i: u64, t: Vec<f32>) -> f32 {
     let s: f32 = 0.0
     for k in 0..4 { if esce(c.algo, k) { s += u[k] } }
     a.c[i] = c
-    std.num.clamp(s, -2.0, 2.0)
+    // Ogni canale ha il fondo scala di un solo operatore.
+    std.num.clamp(s, -1.0, 1.0)
 }

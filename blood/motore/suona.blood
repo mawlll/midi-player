@@ -288,7 +288,7 @@ pub fn Motore.vai(mut m: Motore, t: f64) {
 
 priv fn suono_vgm(mut m: Motore, avanti: bool) -> f32 {
     let p = m.pos
-    if avanti { m.vgm.avanza(p) }
+    if avanti { m.vgm.segui(p) }
     m.vgm.passo()
     let s: f32 = 0.0
     for i in 0..m.quanti {
@@ -542,7 +542,8 @@ pub fn mot_canali(h: u64, mut out: [f64]) -> u32 {
 
 /// `brano` e `secondi` contano solo per GBS e NSF.
 /// `esito`: codice, posizione, note, tracce, formato (9 = VGM, 10 = GBS, 11 = NSF), durata in ms, battute, brani nel file, primo brano,
-/// macchina (0 MIDI, 1 Game Boy, 2 NES, 3 Master System, 4 Mega Drive) se c'è un decimo posto.
+/// macchina (0 MIDI, 1 Game Boy, 2 NES, 3 Master System, 4 Mega Drive) se c'è un decimo posto;
+/// avvisi (1 circuiti aggiunti ignorati, 2 campioni tagliati, 4 brano fermato prima) se ce n'è un undicesimo.
 @export("sy_mot_apri")
 pub fn mot_apri(d: [u8], brano: u32, secondi: u32, mut esito: [u32]) -> u64 {
     if esito.len() < 9 { return 0 }
@@ -568,6 +569,7 @@ pub fn mot_apri(d: [u8], brano: u32, secondi: u32, mut esito: [u32]) -> u64 {
             esito[4] = m.b.formato
             esito[5] = if m.b.durata < 4000000.0 { (m.b.durata * 1000.0).to_u32() } else { std.u32.MAX }
             esito[6] = m.b.battute.len().to_u32()
+            if esito.len() > 10 { esito[10] = if m.ha_vgm { m.vgm.avvisi } else { 0 } }
             if esito.len() > 9 { esito[9] = if m.ha_vgm { m.vgm.macchina.to_u32() } else { 0 } }
             match std.hot.try_box_new<Motore>(move m) {
                 .Ok(h) => h

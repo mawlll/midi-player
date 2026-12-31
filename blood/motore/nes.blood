@@ -61,6 +61,8 @@ pub struct Nes {
     dmc_liv: u8 = 0
     dmc_on: bool = false
     dmc_fine: f64 = 0.0
+    /// Fin dove è arrivata la lettura del campione durante un salto.
+    dmc_ora: f64 = 0.0
     dmc_p: u32 = 0xC000
     dmc_resta: u32 = 0
     dmc_byte: u32 = 0
@@ -70,9 +72,10 @@ pub struct Nes {
     dmc_inneschi: u32 = 0
 }
 
-pub fn Nes.nuovo(pal: bool, hz: f64) -> Nes { Nes { pal: pal, hz_base: hz, prossimo: 7457.5 / hz } }
+pub fn Nes.nuovo(pal: bool, hz: f64) -> Nes { Nes { pal: pal, hz_base: hz, prossimo: (if pal { 8313.5 } else { 7457.5 }) / hz } }
 
-pub fn Nes.quarto(a: Nes) -> f64 { 7457.5 / a.hz_base }
+/// Durata di un passo del sequenziatore: 7457,5 cicli, 8313,5 sulle macchine europee.
+pub fn Nes.quarto(a: Nes) -> f64 { (if a.pal { 8313.5 } else { 7457.5 }) / a.hz_base }
 
 priv fn Nes.inizia_dmc(mut a: Nes) {
     a.dmc_p = a.dmc_da
@@ -125,9 +128,18 @@ pub fn Nes.scrivi(mut a: Nes, r: u32, v: u8) {
         if a.c[2].attivo { a.c[2].lung = LUNGHEZZE[(v / 8).to_u64()] }
         a.tri_nuovo = true
     } else if r == 16 {
-        a.dmc_giro = (v & 64) != 0
         let q = (v & 15).to_u64()
-        a.dmc_passo = if a.pal { PASSI_DMC_PAL[q] } else { PASSI_DMC[q] }
+        let passo = if a.pal { PASSI_DMC_PAL[q] } else { PASSI_DMC[q] }
+        if a.dmc_on {
+            if a.dmc_giro {
+                // Il giro in corso finisce sempre: la fine è quella del giro, non del primo.
+                let uno = a.dura_dmc()
+                if a.dmc_fine <= a.ora { a.dmc_fine += uno * (std.f64.floor((a.ora - a.dmc_fine) / uno) + 1.0) }
+            } else if a.ora >= a.dmc_fine { a.dmc_on = false }
+            a.dmc_fine = a.ora + (a.dmc_fine - a.ora) * passo.to_f64() / a.dmc_passo.to_f64()
+        }
+        a.dmc_giro = (v & 64) != 0
+        a.dmc_passo = passo
     } else if r == 17 {
         a.dmc_liv = v & 127
     } else if r == 18 {
@@ -142,10 +154,11 @@ pub fn Nes.scrivi(mut a: Nes, r: u32, v: u8) {
         if (v & 16) == 0 {
             a.dmc_on = false
             a.dmc_resta = 0
+            a.dmc_bit = 0
         } else if !a.suona_dmc() {
             a.inizia_dmc()
             a.dmc_on = true
-            a.dmc_fine = a.ora + (a.dmc_quanti * 8 * a.dmc_passo).to_f64() / a.hz_base
+            a.dmc_fine = a.ora + a.dura_dmc()
             a.dmc_inneschi = (a.dmc_inneschi + 1) % 1_000_000_000
         }
     } else if r == 23 {
@@ -158,6 +171,9 @@ pub fn Nes.scrivi(mut a: Nes, r: u32, v: u8) {
         }
     }
 }
+
+/// Secondi di un campione intero.
+priv fn Nes.dura_dmc(a: Nes) -> f64 { (a.dmc_quanti * 8 * a.dmc_passo).to_f64() / a.hz_base }
 
 pub fn Nes.suona_dmc(a: Nes) -> bool { a.dmc_on && (a.dmc_giro || a.ora < a.dmc_fine) }
 
@@ -276,26 +292,44 @@ pub fn Nes.campione(mut a: Nes, i: u64, rom: Vec<u8>) -> f32 {
     a.rum_out * v * 0.66
 }
 
+/// Legge un bit del campione e muove il livello.
+priv fn Nes.bit_dmc(mut a: Nes, rom: Vec<u8>) {
+    if a.dmc_bit == 0 {
+        if a.dmc_resta == 0 { return }
+        let k = (a.dmc_p - 0x8000).to_u64()
+        a.dmc_byte = if k < rom.len() { rom[k].to_u32() } else { 0x55 }
+        a.dmc_bit = 8
+        a.dmc_p = if a.dmc_p >= 0xFFFF { 0x8000 } else { a.dmc_p + 1 }
+        a.dmc_resta -= 1
+        if a.dmc_resta == 0 && a.dmc_giro {
+            a.dmc_p = a.dmc_da
+            a.dmc_resta = a.dmc_quanti
+        }
+    }
+    if (a.dmc_byte & 1) != 0 { if a.dmc_liv < 126 { a.dmc_liv += 2 } } else if a.dmc_liv > 1 { a.dmc_liv -= 2 }
+    a.dmc_byte = a.dmc_byte >> 1
+    a.dmc_bit -= 1
+}
+
+/// Durante un salto porta la lettura del campione all'istante attuale, senza suonarla.
+pub fn Nes.raggiungi(mut a: Nes, rom: Vec<u8>) {
+    let n = std.num.max(a.ora - a.dmc_ora, 0.0) * a.hz_base / a.dmc_passo.to_f64() + a.dmc_acc.to_f64()
+    a.dmc_ora = a.ora
+    if a.dmc_resta == 0 && a.dmc_bit == 0 { return }
+    while n >= 1.0 && (a.dmc_resta > 0 || a.dmc_bit > 0) {
+        n -= 1.0
+        a.bit_dmc(rom)
+    }
+    a.dmc_acc = if n < 1.0 { n.to_f32() } else { 0.0 }
+    a.dmc_media = a.dmc_liv.to_f32() / 63.5
+}
+
 priv fn Nes.campione_dmc(mut a: Nes, rom: Vec<u8>) -> f32 {
-    if a.dmc_on && (a.dmc_resta > 0 || a.dmc_bit > 0) {
+    if a.dmc_resta > 0 || a.dmc_bit > 0 {
         a.dmc_acc += (a.hz_base / a.dmc_passo.to_f64() / 48000.0).to_f32()
         while a.dmc_acc >= 1.0 {
             a.dmc_acc -= 1.0
-            if a.dmc_bit == 0 {
-                if a.dmc_resta == 0 { break }
-                let k = (a.dmc_p - 0x8000).to_u64()
-                a.dmc_byte = if k < rom.len() { rom[k].to_u32() } else { 0x55 }
-                a.dmc_bit = 8
-                a.dmc_p = if a.dmc_p >= 0xFFFF { 0x8000 } else { a.dmc_p + 1 }
-                a.dmc_resta -= 1
-                if a.dmc_resta == 0 && a.dmc_giro {
-                    a.dmc_p = a.dmc_da
-                    a.dmc_resta = a.dmc_quanti
-                }
-            }
-            if (a.dmc_byte & 1) != 0 { if a.dmc_liv < 126 { a.dmc_liv += 2 } } else if a.dmc_liv > 1 { a.dmc_liv -= 2 }
-            a.dmc_byte = a.dmc_byte >> 1
-            a.dmc_bit -= 1
+            a.bit_dmc(rom)
         }
     }
     // Il livello di riposo si toglie piano: conta solo la variazione.

@@ -2,11 +2,14 @@
 /// e si annota ogni scrittura sul circuito audio. I circuiti aggiunti nelle cartucce non si sentono.
 namespace motore
 
+/// Programma per il lettore di dischetti, che scrive dove qui c'è memoria di sola lettura.
+pub const CARTUCCIA: u32 = 12
+
 priv const RIPOSO6: u32 = 0x5FF0
 /// Lavoro massimo del processore per un brano, in cicli occupati.
 priv const LAVORO6: u64 = 130_000_000
 
-priv fn Cpu65.riposa(c: Cpu65) -> bool { c.pc == RIPOSO6 }
+priv fn Cpu65.riposa(c: Cpu65) -> bool { c.pc == RIPOSO6 || c.fermo() }
 
 /// `brano` parte da 0. Restituisce note e registri per al massimo `secondi`.
 pub fn apri_nsf(d: [u8], brano: u32, secondi: u32) -> (Brano, Vgm) fails { MidiRotto } {
@@ -18,6 +21,7 @@ pub fn apri_nsf(d: [u8], brano: u32, secondi: u32) -> (Brano, Vgm) fails { MidiR
     let avvio = due(d, 10)
     let play = due(d, 12)
     if brani == 0 || brano >= brani { fail rotto(GBS_ROTTO, 6) }
+    if (d[0x7B] & 4) != 0 && (carico < 0x8000 || avvio < 0x8000 || play < 0x8000) { fail rotto(CARTUCCIA, 0x7B) }
     if carico < 0x6000 || avvio < 0x6000 || play < 0x6000 { fail rotto(GBS_ROTTO, 8) }
     let pal = (d[0x7A] & 3) == 1
     let hz = if pal { NES_PAL } else { NES_HZ }
@@ -78,7 +82,7 @@ pub fn apri_nsf(d: [u8], brano: u32, secondi: u32) -> (Brano, Vgm) fails { MidiR
     // Fermato prima del previsto: si tiene quello che c'è, se c'è.
     let bloccato = c.guasto
     let durata = (std.num.min(c.cicli, fine).to_f64() / hz * VGM_HZ).to_u64().to_f64() / VGM_HZ
-    let v = Vgm { regs: std.mem.take(mut c.regs), macchina: NINTENDO, blocchi: std.mem.take(mut c.blocchi) }
+    let v = Vgm { regs: std.mem.take(mut c.regs), macchina: NINTENDO, blocchi: std.mem.take(mut c.blocchi), avvisi: (if d[0x7B] != 0 { 1u32 } else { 0u32 }) | (if c.cicli < fine { 4u32 } else { 0u32 }) }
     v.prepara_nes(hz)
     let note = ricava(mut v, durata)
     if note.len() == 0 { fail rotto(if bloccato { GBS_FERMO } else { SENZA_NOTE }, c.pc.to_u64()) }
