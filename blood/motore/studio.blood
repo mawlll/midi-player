@@ -1,0 +1,229 @@
+/// Aiuti per studiare: mani, metronomo, conto iniziale. E le tracce dei canali, per disegnarle dal vivo.
+namespace motore
+
+/// Campioni conservati per canale, uno ogni quattro: circa 43 millesimi.
+pub const TRACCIA: u64 = 512
+/// Note guardate insieme quando si divide un accordo fra le mani.
+priv const DITA: u64 = 32
+
+/// Suono secco del metronomo.
+@derive(Copy)
+pub struct Clic { env: f32 = 0.0, fase: f32 = 0.0, hz: f32 = 1175.0 }
+
+pub fn Clic.batti(mut c: Clic, forte: bool) {
+    c.env = 1.0
+    c.fase = 0.0
+    c.hz = if forte { 1760.0 } else { 1175.0 }
+}
+
+pub fn Clic.passo(mut c: Clic) -> f32 {
+    if c.env < 0.001 { return 0.0 }
+    c.fase += c.hz / 48000.0
+    if c.fase >= 1.0 { c.fase -= 1.0 }
+    c.env *= 0.9985
+    std.f32.sin(c.fase * 6.2831853) * c.env
+}
+
+priv fn distanza(a: f64, b: f64) -> f64 { (a - b).abs() }
+
+/// Quanto è scomodo prendere con una mano i tasti da `da` a `a` esclusi, venendo da `dove`.
+priv fn fatica(t: [f64; 32], da: u64, a: u64, dove: f64) -> f64 {
+    if a <= da { return 0.0 }
+    let largo = t[a - 1] - t[da]
+    let troppo = if largo > 12.0 { (largo - 12.0) * 8.0 } else { 0.0 }
+    let dita = (a - da).to_f64()
+    distanza((t[a - 1] + t[da]) / 2.0, dove) + troppo + if dita > 5.0 { (dita - 5.0) * 10.0 } else { 0.0 }
+}
+
+/// Dà a ogni nota melodica una mano: 1 destra, 2 sinistra. Con una soglia divide a quel tasto;
+/// altrimenti, se le parti sono due, una per mano; se no segue il movimento più comodo.
+pub fn Motore.assegna_mani(mut m: Motore) {
+    let n = m.b.note.len()
+    let somma: [f64; 64] = [0.0; 64]
+    let quante: [f64; 64] = [0.0; 64]
+    for i in 0..n {
+        let x = m.b.note[i]
+        m.b.note[i].lato = 0
+        if m.batte(x) { continue }
+        somma[x.parte.to_u64()] += x.tasto.to_f64()
+        quante[x.parte.to_u64()] += 1.0
+    }
+    let parti: u64 = 0
+    let alta: u64 = 99
+    for p in 0..64 {
+        if quante[p] == 0.0 { continue }
+        parti += 1
+        if alta == 99 || somma[p] / quante[p] > somma[alta] / quante[alta] { alta = p }
+    }
+    if m.soglia > 0 || parti == 2 {
+        for i in 0..n {
+            let x = m.b.note[i]
+            if m.batte(x) { continue }
+            let destra = if m.soglia > 0 { x.tasto >= m.soglia } else { x.parte.to_u64() == alta }
+            m.b.note[i].lato = if destra { 1 } else { 2 }
+        }
+        return
+    }
+    let dx: f64 = 68.0
+    let sx: f64 = 48.0
+    let i: u64 = 0
+    while i < n {
+        // Un accordo: note melodiche che cominciano insieme, dalla più grave.
+        let t: [f64; 32] = [0.0; 32]
+        let quale: [u64; 32] = [0; 32]
+        let k: u64 = 0
+        let inizio = m.b.note[i].inizio
+        while i < n && k < DITA && m.b.note[i].inizio <= inizio + 0.04 {
+            let x = m.b.note[i]
+            if !m.batte(x) {
+                let j = k
+                while j > 0 && t[j - 1] > x.tasto.to_f64() {
+                    t[j] = t[j - 1]
+                    quale[j] = quale[j - 1]
+                    j -= 1
+                }
+                t[j] = x.tasto.to_f64()
+                quale[j] = i
+                k += 1
+            }
+            i += 1
+        }
+        if k == 0 { continue }
+        let taglio: u64 = 0
+        let meno: f64 = 1.0e18
+        for s in 0..k + 1 {
+            let f = fatica(t, 0, s, sx) + fatica(t, s, k, dx)
+            if f < meno {
+                meno = f
+                taglio = s
+            }
+        }
+        for j in 0..k { m.b.note[quale[j]].lato = if j < taglio { 2 } else { 1 } }
+        if taglio > 0 { sx = sx * 0.6 + (t[0] + t[taglio - 1]) * 0.2 }
+        if taglio < k { dx = dx * 0.6 + (t[taglio] + t[k - 1]) * 0.2 }
+    }
+}
+
+/// Canale su cui suona chi studia con una mano: quello della prima nota di quella mano.
+pub fn Motore.canale_mano(m: Motore) -> u64 {
+    for x in m.b.note { if x.lato == m.mani { return m.canale_di(x) } }
+    0
+}
+
+/// Prima battuta che comincia dopo `t`.
+pub fn Motore.battuta_dopo(m: Motore, t: f64) -> u64 {
+    let lo: u64 = 0
+    let hi = m.b.misure.len()
+    while lo < hi {
+        let k = (lo + hi) / 2
+        if m.b.misure[k].inizio <= t { lo = k + 1 } else { hi = k }
+    }
+    lo
+}
+
+/// Prepara il metronomo dalla posizione attuale: il primo colpo che deve ancora venire.
+pub fn Motore.metti_metronomo(mut m: Motore) {
+    let lo: u64 = 0
+    let hi = m.b.battiti.len()
+    while lo < hi {
+        let k = (lo + hi) / 2
+        if m.b.battiti[k].quando < m.pos { lo = k + 1 } else { hi = k }
+    }
+    m.colpo = lo
+}
+
+/// Una battuta a vuoto prima di partire. All'inizio le note scendono già; a metà brano aspettano ferme.
+pub fn Motore.conta(mut m: Motore) {
+    m.resto = 0.0
+    if !m.conto || m.b.misure.len() == 0 { return }
+    let k = m.battuta_dopo(std.num.max(m.pos, 0.0))
+    let b = m.b.misure[if k > 0 { k - 1 } else { 0 }]
+    let colpi = std.num.max((b.lunga / b.battito + 0.01).to_u64(), 1)
+    m.colpi = colpi
+    m.fatti = 0
+    m.passo_conto = b.battito * b.quarto
+    // Un file può scrivere tempi assurdi: mai più di dieci secondi di attesa.
+    if m.passo_conto * colpi.to_f64() > 10.0 { return }
+    m.totale = m.passo_conto * colpi.to_f64()
+    m.resto = m.totale
+    m.dall_inizio = m.pos <= 0.0
+}
+
+/// Un campione di conto iniziale; vero finché dura.
+pub fn Motore.contando(mut m: Motore) -> bool {
+    if m.resto <= 0.0 { return false }
+    if m.fatti < m.colpi && m.totale - m.resto >= m.fatti.to_f64() * m.passo_conto {
+        m.clic.batti(m.fatti == 0)
+        m.fatti += 1
+    }
+    m.resto -= m.vel / 48000.0
+    if m.resto <= 0.0 { m.resto = 0.0 }
+    if m.dall_inizio { m.pos = 0.0 - m.resto }
+    true
+}
+
+/// Aggiunge un campione a ogni traccia.
+pub fn Motore.traccia_passo(mut m: Motore) {
+    m.tr_n += 1
+    if m.tr_n < 4 { return }
+    m.tr_n = 0
+    for c in 0..CANALI {
+        m.tracce[c * TRACCIA + m.tr_i] = m.somme[c] * 0.25
+        m.somme[c] = 0.0
+    }
+    m.tr_i = (m.tr_i + 1) % TRACCIA
+}
+
+/// Le ultime tracce, dalla più vecchia: 512 campioni a 12000 Hz per ognuno dei 16 canali.
+@export("sy_mot_tracce")
+pub fn mot_tracce(h: u64, mut out: [f32]) -> u32 {
+    if out.len() < CANALI * TRACCIA { return 0 }
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let ok: u32 = if m.disegna { 1 } else { 0 }
+    if m.disegna {
+        for c in 0..CANALI { for i in 0..TRACCIA { out[c * TRACCIA + i] = m.tracce[c * TRACCIA + (m.tr_i + i) % TRACCIA] } }
+    }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    ok
+}
+
+/// 3 numeri per nota: inizio e durata in quarti, mano (1 destra, 2 sinistra, 0 batteria).
+@export("sy_mot_musica")
+pub fn mot_musica(h: u64, mut out: [f64]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let n = std.num.min(m.b.note.len(), out.len() / 3)
+    let q = if m.b.quarto > 0 { m.b.quarto.to_f64() } else { 1.0 }
+    for i in 0..n {
+        let x = m.b.note[i]
+        out[i * 3] = x.da_tick.to_f64() / q
+        out[i * 3 + 1] = (x.a_tick - x.da_tick).to_f64() / q
+        out[i * 3 + 2] = x.lato.to_f64()
+    }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    n.to_u32()
+}
+
+/// 4 numeri per battuta: inizio in secondi, inizio in quarti, lunghezza in quarti, battito in quarti.
+@export("sy_mot_misure")
+pub fn mot_misure(h: u64, mut out: [f64]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let n = std.num.min(m.b.misure.len(), out.len() / 4)
+    for i in 0..n {
+        let x = m.b.misure[i]
+        out[i * 4] = x.inizio
+        out[i * 4 + 1] = x.quarti
+        out[i * 4 + 2] = x.lunga
+        out[i * 4 + 3] = x.battito
+    }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    n.to_u32()
+}
+
+/// Diesis (1-7) o bemolli scritti nel file: 100 + diesis, 100 - bemolli; 0 se il file non lo dice.
+@export("sy_mot_chiave")
+pub fn mot_chiave(h: u64) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let k = m.b.chiave
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    k
+}

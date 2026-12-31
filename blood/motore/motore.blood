@@ -70,6 +70,10 @@ pub fn radice(prova: u32) -> u32 {
         let _ = mot_vgm(g, mut vuoto)
         let _ = onda(0, mut note)
         let _ = forma(3, mut note)
+        let _ = mot_tracce(g, mut b)
+        let _ = mot_musica(g, mut note)
+        let _ = mot_misure(g, mut note)
+        let _ = mot_chiave(g)
         let _ = mot_chiudi(g)
     }
     1

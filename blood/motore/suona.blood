@@ -68,6 +68,26 @@ pub struct Motore {
     manca: [u64; 2] = [0, 0]
     giuste: u32 = 0
     sbagliate: u32 = 0
+    /// Studio a mani separate: 0 no, 1 suono la destra, 2 la sinistra. Soglia 0 = divisione automatica.
+    mani: u8 = 0
+    soglia: u8 = 0
+    metronomo: bool = false
+    colpo: u64 = 0
+    clic: Clic = Clic {}
+    /// Conto iniziale: quanto manca, colpi totali e già battuti.
+    conto: bool = false
+    resto: f64 = 0.0
+    totale: f64 = 0.0
+    passo_conto: f64 = 0.0
+    colpi: u64 = 0
+    fatti: u64 = 0
+    dall_inizio: bool = false
+    /// Tracce dei canali, solo quando la pagina le disegna.
+    disegna: bool = false
+    tracce: Vec<f32> = []
+    somme: [f32; 16] = [0.0; 16]
+    tr_i: u64 = 0
+    tr_n: u32 = 0
 }
 
 /// Quattro onde a 4 bit scelte per il canale onda.
@@ -108,7 +128,10 @@ priv fn Motore.timbro_di(m: Motore, n: NotaMidi) -> u8 {
 }
 
 /// Nota da lasciare a chi studia.
-priv fn Motore.da_studiare(m: Motore, n: NotaMidi) -> bool { m.studio[m.canale_di(n)] && !m.batte(n) }
+priv fn Motore.da_studiare(m: Motore, n: NotaMidi) -> bool {
+    if m.batte(n) { return false }
+    if m.mani > 0 { n.lato == m.mani } else { m.studio[m.canale_di(n)] }
+}
 
 pub fn Motore.canale_di(m: Motore, n: NotaMidi) -> u64 { m.parti[n.parte.to_u64()].to_u64() }
 
@@ -193,6 +216,7 @@ priv fn rilascia(mut m: Motore, anche_mano: bool) {
 }
 
 priv fn si_studia(m: Motore) -> bool {
+    if m.mani > 0 { return true }
     for i in 0..CANALI { if m.studio[i] { return true } }
     false
 }
@@ -237,7 +261,7 @@ priv fn riprendi(mut m: Motore) {
     for i in 0..m.prossima {
         let x = m.b.note[i]
         let c = m.canale_di(x)
-        if x.inizio + x.durata > m.pos + 0.03 && !m.batte(x) && !m.studio[c] {
+        if x.inizio + x.durata > m.pos + 0.03 && !m.batte(x) && !m.da_studiare(x) {
             let t = m.timbro[c]
             accendi(mut m, c, t, x.tasto, x.forza, x.inizio + x.durata, false)
         }
@@ -249,6 +273,8 @@ pub fn Motore.vai(mut m: Motore, t: f64) {
     m.pos = std.num.clamp(t, -1.5, m.b.durata)
     m.finito = false
     m.attende = false
+    m.resto = 0.0
+    m.metti_metronomo()
     rilascia(mut m, false)
     m.prossima = indice(m, m.pos)
     prossimo_gruppo(mut m, m.prossima)
@@ -266,7 +292,10 @@ priv fn suono_vgm(mut m: Motore, avanti: bool) -> f32 {
     let s: f32 = 0.0
     for i in 0..4 {
         let x = m.vgm.apu.campione(i)
-        if !m.muto[i] && !m.studio[i] { s += x * m.vol[i] }
+        if !m.muto[i] && !m.studio[i] {
+            s += x * m.vol[i]
+            if m.disegna { m.somme[i] += x * m.vol[i] }
+        }
     }
     let n = m.vgm.apu.nr50
     s * ((n & 7) + ((n >> 4) & 7) + 2).to_f32() / 16.0
@@ -277,12 +306,16 @@ pub fn Motore.rendi(mut m: Motore, mut out: [f32]) {
     let n = m.b.note.len()
     for s in 0..out.len() {
         m.attende = false
-        if m.suona {
+        if m.suona && !m.contando() {
             let nuova = m.pos + m.vel / 48000.0
             if m.gruppo && nuova >= m.gruppo_t {
                 m.attende = true
             } else {
                 m.pos = nuova
+                while m.colpo < m.b.battiti.len() && m.b.battiti[m.colpo].quando <= m.pos {
+                    if m.metronomo { m.clic.batti(m.b.battiti[m.colpo].forte) }
+                    m.colpo += 1
+                }
                 while m.prossima < n && m.b.note[m.prossima].inizio <= m.pos {
                     let x = m.b.note[m.prossima]
                     let c = m.canale_di(x)
@@ -309,13 +342,15 @@ pub fn Motore.rendi(mut m: Motore, mut out: [f32]) {
             let c = m.voci[i].canale.to_u64()
             let d = m.duty[c]
             let y = m.voci[i].passo(d, m.onde, mut m.corde, i) * m.vol[c]
-            if m.voci[i].mano { x += y } else if !m.muto[c] { x += y * m.respiro }
+            if m.voci[i].mano { x += y } else if !m.muto[c] { x += y * m.respiro } else { continue }
+            if m.disegna { m.somme[c] += y }
         }
+        if m.disegna { m.traccia_passo() }
         if ha_vgm && m.suona {
             let av = !m.attende
             x += suono_vgm(mut m, av) * m.respiro * 1.2
         }
-        x = x * 0.3 * m.volume
+        x = (x + m.clic.passo()) * 0.3 * m.volume
         // Tetto morbido: sotto 0,6 non tocca nulla.
         let e = x.abs()
         out[s] = if e > 0.6 { x / (e + 0.4) } else { x }
@@ -334,6 +369,7 @@ pub fn Motore.tasto(mut m: Motore, k: u8, forza: u8, giu: bool) {
             break
         }
     }
+    if m.mani > 0 { c = m.canale_mano() }
     let t = if tamburi(m.timbro[c]) { 0 } else { m.timbro[c] }
     accendi(mut m, c, t, k, forza, SEMPRE, true)
     if !m.suona || !m.gruppo { return }
@@ -466,6 +502,7 @@ pub fn apri_motore(d: [u8], brano: u32, secondi: u32) -> Motore fails { MidiRott
     dividi(mut b)
     let m = Motore { b: move b, ha_vgm: false, vgm: Vgm { regs: [] }, voci: [Voce {}; 64], parti: [0; 64], quanti: 1, timbro: [0; 16], duty: [2; 16], onde: onde_pronte(), corde: Vec.filled(VOCI * CORDA, 0.0) }
     m.distribuisci(0)
+    m.assegna_mani()
     m
 }
 
@@ -569,7 +606,8 @@ pub fn mot_battute(h: u64, mut out: [f64]) -> u32 {
 
 /// Comandi: 1 suona, 2 vai a, 3 velocità, 4 duty, 5 muto, 6 inizio ripetizione, 7 fine ripetizione,
 /// 8 volume, 9 studia, 10 ottava libera, 11 canale di una parte, 12 volume canale, 13 azzera punti,
-/// 14 timbro, 15 numero di canali (0 = automatico), 16 insieme di suoni (vedi timbri.blood).
+/// 14 timbro, 15 numero di canali (0 = automatico), 16 insieme di suoni (vedi timbri.blood),
+/// 17 mani separate, 18 tasto che divide le mani, 19 metronomo, 20 conto iniziale, 21 tracce dei canali.
 @export("sy_mot_set")
 pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
     if !(v > -1.0e9 && v < 1.0e9) { return 0 }
@@ -583,7 +621,11 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
             if si && m.finito { m.vai(-1.5) }
             if si != m.suona {
                 m.suona = si
-                if si { riprendi(mut m) } else { rilascia(mut m, false) }
+                m.resto = 0.0
+                if si {
+                    riprendi(mut m)
+                    m.conta()
+                } else { rilascia(mut m, false) }
             }
         }
         2 => m.vai(v)
@@ -601,6 +643,7 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
         10 => m.ottava = si
         11 if k < 64 && v >= 0.0 && v < quanti && !m.ha_vgm => {
             m.parti[k] = v.to_u8()
+            m.assegna_mani()
             let p = m.pos
             m.vai(p)
         }
@@ -611,12 +654,14 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
         }
         14 if k < CANALI && !(m.ha_vgm && m.originale) => {
             m.timbro[k] = std.num.clamp(v, 0.0, 45.0).to_u8()
+            m.assegna_mani()
             let p = m.pos
             m.vai(p)
         }
         15 if !m.ha_vgm => {
             m.distribuisci(std.num.clamp(v, 0.0, 16.0).to_u64())
             m.studio = [false; 16]
+            m.assegna_mani()
             m.muto = [false; 16]
             let p = m.pos
             m.vai(p)
@@ -625,8 +670,29 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
             m.suoni = std.num.clamp(v, 0.0, 9.0).to_u8()
             m.originale = m.suoni == 0
             m.vesti()
+            m.assegna_mani()
             let p = m.pos
             m.vai(p)
+        }
+        17 if !m.ha_vgm => {
+            m.mani = std.num.clamp(v, 0.0, 2.0).to_u8()
+            let p = m.pos
+            m.vai(p)
+        }
+        18 if !m.ha_vgm => {
+            m.soglia = std.num.clamp(v, 0.0, 127.0).to_u8()
+            m.assegna_mani()
+            let p = m.pos
+            m.vai(p)
+        }
+        19 => {
+            m.metronomo = si
+            m.metti_metronomo()
+        }
+        20 => m.conto = si
+        21 => {
+            m.disegna = si
+            if si { m.tracce = Vec.filled(CANALI * TRACCIA, 0.0) }
         }
         _ => ok = 0
     }
@@ -654,6 +720,8 @@ pub fn mot_stato(h: u64, mut out: [f64]) -> u32 {
     out[3] = if m.finito { 1.0 } else { 0.0 }
     out[4] = m.giuste.to_f64()
     out[5] = m.sbagliate.to_f64()
+    // Colpi del conto iniziale che mancano.
+    if out.len() > 10 { out[10] = if m.resto > 0.0 { (m.colpi - m.fatti + 1).to_f64() } else { 0.0 } }
     for i in 0..4 { out[6 + i] = ((m.manca[i / 2] >> (i % 2 * 32)) & 0xFFFFFFFF).to_f64() }
     let _ = std.hot.try_box_put<Motore>(h, move m)
     1

@@ -9,13 +9,16 @@ class Voce extends AudioWorkletProcessor {
   nuovo() {
     const e = this.e = new WebAssembly.Instance(this.modulo, {}).exports;
     e.__wasm_call_ctors?.();
-    this.h = 0n; this.p = e.blood_alloc(16384, 16) >>> 0; this.q = e.blood_alloc(80, 16) >>> 0; this.viste();
+    this.h = 0n; this.w = undefined; this.p = e.blood_alloc(16384, 16) >>> 0; this.q = e.blood_alloc(88, 16) >>> 0; this.viste();
   }
-  viste() { this.mem = this.e.memory.buffer; this.camp = new Float32Array(this.mem, this.p, 4096); this.st = new Float64Array(this.mem, this.q, 10); }
+  viste() { this.mem = this.e.memory.buffer; this.camp = new Float32Array(this.mem, this.p, 4096); this.st = new Float64Array(this.mem, this.q, 11); }
+  // Le ultime onde dei primi `n` canali, per disegnarle.
+  onde(n) { const e = this.e, p = this.w ??= e.blood_alloc(32768, 16) >>> 0; if (!e.sy_mot_tracce(this.h, p, 8192)) return; if (this.mem !== e.memory.buffer) this.viste(); return new Float32Array(this.mem, p, n * 512).slice(); }
   // Dopo un errore il modulo non è più usabile: se ne fa uno nuovo e la pagina riapre il brano.
   guasto(x) { this.nuovo(); this.port.postMessage({ guasto: String(x) }); }
   ricevi(m) {
     const e = this.e;
+    if (m.tracce !== undefined) { this.tr = Math.min(16, m.tracce); if (this.h) e.sy_mot_set(this.h, 21, 0, this.tr ? 1 : 0); return; }
     if (m.apri) {
       const d = m.apri, p = e.blood_alloc(d.length, 16) >>> 0, q = e.blood_alloc(36, 16) >>> 0;
       if (!p || !q) throw new Error('memoria finita');
@@ -35,7 +38,7 @@ class Voce extends AudioWorkletProcessor {
       e.sy_mot_rendi(this.h, this.p, c.length);
       if (this.mem !== e.memory.buffer) this.viste();
       for (const u of uscita) for (let i = 0; i < c.length; i++) u[i] = this.camp[i];
-      if (this.giro-- <= 0) { this.giro = 5; e.sy_mot_stato(this.h, this.q, 10); this.port.postMessage({ t: currentTime + c.length / sampleRate, s: this.st.slice() }); }
+      if (this.giro-- <= 0) { this.giro = 5; e.sy_mot_stato(this.h, this.q, 11); const s = this.st.slice(), o = this.tr ? this.onde(this.tr) : undefined; this.port.postMessage({ t: currentTime + c.length / sampleRate, s, o }); }
     } catch (x) { this.guasto(x); }
     return true;
   }

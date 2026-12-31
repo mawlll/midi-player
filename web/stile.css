@@ -16,7 +16,7 @@ button[aria-pressed=true],button[aria-expanded=true]{background:#e9edf2;color:#1
 .can .com{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}.can select{max-width:100%}.can button,.can select{min-height:36px;padding:0 8px;font-size:14px;background:#0005;border-color:#fff4}
 .can button[aria-pressed=true]{background:#fff;color:#10151b}
 #scena{position:relative;flex:1 0 110px;min-height:0;margin-top:2px}#rullo{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-#raccolta{padding:0 12px}#posa{position:absolute;inset:0;margin:0;display:grid;place-content:center;background:#10151be6;border:3px dashed #ffd34d;font-size:20px;font-weight:600;pointer-events:none}
+#raccolta{padding:0 12px}#suoni{max-width:150px}#canali.solo .can canvas,#canali.solo .can h2{display:none}#canali.solo .can{padding:4px}#nastro{margin:0 0 8px}#posa{position:absolute;inset:0;margin:0;display:grid;place-content:center;background:#10151be6;border:3px dashed #ffd34d;font-size:20px;font-weight:600;pointer-events:none}
 #sposta{position:absolute;inset:12px 12px auto;display:flex;justify-content:space-between;pointer-events:none}#sposta button{pointer-events:auto;background:#232d38e6}#sposta:not([hidden])~#avviso,#sposta.basso~#avviso{top:60px}
 #avviso{position:absolute;left:50%;top:12px;transform:translateX(-50%);margin:0;padding:6px 14px;background:#ffd34d;color:#10151b;border-radius:4px;font-weight:600;white-space:nowrap;pointer-events:none}
 footer{flex:0 1 auto;min-height:0;background:var(--piano);padding:8px 12px;overflow:auto}

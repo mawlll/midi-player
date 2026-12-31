@@ -34,7 +34,17 @@ pub struct NotaMidi {
     duty: u8 = 255
     /// Strumento chiesto dal file, 0-127.
     programma: u8 = 0
+    /// Mano che la suona: 1 destra, 2 sinistra, 0 nessuna.
+    lato: u8 = 0
 }
+
+/// Una battuta: inizio in secondi e in quarti, lunghezza e battito in quarti, durata di un quarto in secondi.
+@derive(Copy)
+pub struct Misura { inizio: f64, quarti: f64, lunga: f64, battito: f64, quarto: f64 }
+
+/// Un colpo di metronomo.
+@derive(Copy)
+pub struct Battito { quando: f64, forte: bool }
 
 pub struct Brano {
     note: Vec<NotaMidi>
@@ -43,6 +53,12 @@ pub struct Brano {
     formato: u32
     /// Inizio di ogni battuta, in secondi.
     battute: Vec<f64> = []
+    misure: Vec<Misura> = []
+    battiti: Vec<Battito> = []
+    /// Tick per quarto, 0 se il file non ha battute.
+    quarto: u64 = 0
+    /// Armatura scritta nel file, vedi `sy_mot_chiave`.
+    chiave: u32 = 0
 }
 
 /// Cambio di tempo: microsecondi per quarto da un certo tick.
@@ -51,7 +67,7 @@ priv struct Tempo { tick: u64, us: u64 }
 
 /// Cambio di metro: durata di una battuta in quarti.
 @derive(Copy)
-priv struct Metro { tick: u64, quarti: f64 }
+priv struct Metro { tick: u64, quarti: f64, battito: f64 }
 
 /// Cambio di strumento su un canale.
 @derive(Copy)
@@ -99,7 +115,7 @@ priv fn salta(mut p: u64, fine: u64, n: u64) fails { MidiRotto } {
     p += n
 }
 
-priv fn traccia(d: [u8], da: u64, fine: u64, num: u32, mut note: Vec<NotaMidi>, mut tempi: Vec<Tempo>, mut metri: Vec<Metro>, mut cambi: Vec<Cambio>) fails { MidiRotto } {
+priv fn traccia(d: [u8], da: u64, fine: u64, num: u32, mut note: Vec<NotaMidi>, mut tempi: Vec<Tempo>, mut metri: Vec<Metro>, mut cambi: Vec<Cambio>, mut chiave: u32) fails { MidiRotto } {
     let p = da
     let tick: u64 = 0
     let corrente: u64 = 0
@@ -127,8 +143,14 @@ priv fn traccia(d: [u8], da: u64, fine: u64, num: u32, mut note: Vec<NotaMidi>, 
                 let sopra = leggi(d, mut q, fine)?
                 let sotto = leggi(d, mut q, fine)?
                 if sopra > 0 && sotto <= 6 {
-                    metri.push(Metro { tick: tick, quarti: sopra.to_f64() * 4.0 / (1u64 << sotto.to_u64()).to_f64() })
+                    let battito = 4.0 / (1u64 << sotto.to_u64()).to_f64()
+                    metri.push(Metro { tick: tick, quarti: sopra.to_f64() * battito, battito: battito })
                 }
+            }
+            if tipo == 89 && n == 2 && chiave == 0 {
+                // Un byte con segno: 1-7 diesis, 249-255 bemolli.
+                let k = leggi(d, mut q, fine)?.to_u32()
+                if k <= 7 { chiave = 100 + k } else if k >= 249 { chiave = k - 156 }
             }
             continue
         }
@@ -204,6 +226,7 @@ pub fn apri_midi(d: [u8]) -> Brano fails { MidiRotto } {
     let metri: Vec<Metro> = []
     let cambi: Vec<Cambio> = []
     let tracce: u32 = 0
+    let chiave: u32 = 0
     // Meno di 8 byte in coda non sono un blocco: si ignorano, come i blocchi sconosciuti.
     while tot - p >= 8 {
         let nome = p
@@ -211,7 +234,7 @@ pub fn apri_midi(d: [u8]) -> Brano fails { MidiRotto } {
         let n = intero(d, mut p, tot, 4)?
         if n > tot - p { fail rotto(TRONCATO, nome) }
         if d[nome] == 'M' && d[nome + 1] == 'T' && d[nome + 2] == 'r' && d[nome + 3] == 'k' {
-            traccia(d, p, p + n, tracce, mut note, mut tempi, mut metri, mut cambi)?
+            traccia(d, p, p + n, tracce, mut note, mut tempi, mut metri, mut cambi, mut chiave)?
             tracce += 1
         }
         p += n
@@ -257,23 +280,34 @@ pub fn apri_midi(d: [u8]) -> Brano fails { MidiRotto } {
         if z > durata { durata = z }
     }
     let battute: Vec<f64> = []
+    let misure: Vec<Misura> = []
+    let battiti: Vec<Battito> = []
     if div < 32768 {
         metri.sort_by_key({ m => m.tick })
         let t: f64 = 0.0
         let quarti: f64 = 4.0
+        let battito: f64 = 1.0
         let im: u64 = 0
         while battute.len() < 20000 {
             while im < metri.len() && metri[im].tick.to_f64() <= t + 0.5 {
                 quarti = metri[im].quarti
+                battito = metri[im].battito
                 im += 1
             }
             let s = secondi(tratti, t.to_u64())
             if s > durata { break }
             battute.push(s)
+            let q = div.to_f64()
+            misure.push(Misura { inizio: s, quarti: t / q, lunga: quarti, battito: battito, quarto: secondi(tratti, t.to_u64() + div) - s })
+            let j: u64 = 0
+            while j.to_f64() * battito < quarti - 0.001 && battiti.len() < MAX_NOTE {
+                battiti.push(Battito { quando: secondi(tratti, (t + j.to_f64() * battito * q).to_u64()), forte: j == 0 })
+                j += 1
+            }
             t += quarti * div.to_f64()
         }
     }
-    Brano { note: move note, durata: durata, tracce: tracce, formato: formato.to_u32(), battute: move battute }
+    Brano { note: move note, durata: durata, tracce: tracce, formato: formato.to_u32(), battute: move battute, misure: move misure, battiti: move battiti, quarto: if div < 32768 { div } else { 0 }, chiave: chiave }
 }
 
 /// Apre un file. `esito`: codice errore, posizione errore, numero note, tracce, formato, durata in ms.

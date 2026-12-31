@@ -18,7 +18,7 @@ window.__in={name:'Piano finto',state:'connected'};window.__m={inputs:new Map([[
 with sync_playwright() as p:
     args = {'args': ['--autoplay-policy=no-user-gesture-required']} if nome == 'chromium' else {}
     b = getattr(p, nome).connect(os.environ['BROWSER_WS']) if os.environ.get('BROWSER_WS') else getattr(p, nome).launch(**args); print('     ', nome, b.version)
-    c = b.new_context(viewport={'width': 1100, 'height': 760}); c.add_init_script(SPIA); g = c.new_page(); err = []
+    c = b.new_context(locale='it-IT', viewport={'width': 1100, 'height': 760}); c.add_init_script(SPIA); g = c.new_page(); err = []
     g.on('console', lambda m: err.append(m.text) if m.type == 'error' else None); g.on('pageerror', lambda x: err.append(str(x)))
     g.goto('http://127.0.0.1:8097/'); g.wait_for_selector('#play:enabled')
     pos = lambda: float(g.eval_on_selector('#barra', 'e=>e.value')); testo = lambda s: g.inner_text(s)
