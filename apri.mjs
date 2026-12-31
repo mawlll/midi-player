@@ -19,7 +19,7 @@ if (!porta) {
 }
 const indirizzo = `http://127.0.0.1:${porta}/`, b = browser();
 if (b) {
-  const w = spawn(b, [`--app=${indirizzo}`, '--user-data-dir=' + qui('finestra'), '--no-first-run', '--no-default-browser-check', '--disable-background-mode', '--window-size=1200,860'], { stdio: 'ignore' });
+  const w = spawn(b, [`--app=${indirizzo}`, '--user-data-dir=' + qui('finestra'), '--no-first-run', '--no-default-browser-check', '--disable-background-mode', '--window-size=1200,860', ...(process.env.MIDI_PLAYER_ARGOMENTI || '').split(' ').filter(Boolean)], { stdio: 'ignore' });
   w.on('error', x => { console.error('Browser non avviato:', x.message); srv?.kill(); process.exit(1); });
   // Se una finestra era già aperta, il browser le passa la richiesta ed esce subito: il server resta finché il profilo è in uso.
   w.on('exit', async () => { while (srv && inUso()) await pausa(2000); srv?.kill(); process.exit(0); });

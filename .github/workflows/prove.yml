@@ -54,3 +54,36 @@ jobs:
       - name: Uguale a quello pubblicato
         run: git show HEAD:web/motore.wasm | cmp - web/motore.wasm
       - run: node prove/tutte.mjs
+  finestra:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: { node-version: "24" }
+      - run: node installa.mjs
+      - if: runner.os != 'Linux'
+        run: node prove/finestra.mjs
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node prove/finestra.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with: { name: "finestra-${{ matrix.os }}", path: prove/foto/, retention-days: 7 }
+  browser-mac:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install playwright==1.66.1 && /tmp/v/bin/playwright install webkit chromium
+      - run: /tmp/v/bin/python prove/browser.py webkit
+      - if: always()
+        run: /tmp/v/bin/python prove/browser.py chromium
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with: { name: browser-mac, path: prove/foto/, retention-days: 7 }
