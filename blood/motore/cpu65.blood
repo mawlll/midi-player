@@ -1,0 +1,547 @@
+/// Processore del NES (6502 senza decimali) con la memoria che serve a un file NSF.
+/// Il programma non è fidato: gira solo qui dentro, con un tetto di cicli.
+namespace motore
+
+priv const FN6: u32 = 128
+priv const FV6: u32 = 64
+priv const FI6: u32 = 4
+priv const FZ6: u32 = 2
+priv const FC6: u32 = 1
+
+priv const DURATE: [u8; 256] = [
+    7, 6, 2, 8, 3, 3, 5, 5, 3, 2, 2, 2, 4, 4, 6, 6, 2, 5, 2, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7,
+    6, 6, 2, 8, 3, 3, 5, 5, 4, 2, 2, 2, 4, 4, 6, 6, 2, 5, 2, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7,
+    6, 6, 2, 8, 3, 3, 5, 5, 3, 2, 2, 2, 3, 4, 6, 6, 2, 5, 2, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7,
+    6, 6, 2, 8, 3, 3, 5, 5, 4, 2, 2, 2, 5, 4, 6, 6, 2, 5, 2, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7,
+    2, 6, 2, 6, 3, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4, 4, 2, 6, 2, 6, 4, 4, 4, 4, 2, 5, 2, 5, 5, 5, 5, 5,
+    2, 6, 2, 6, 3, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4, 4, 2, 5, 2, 5, 4, 4, 4, 4, 2, 4, 2, 4, 4, 4, 4, 4,
+    2, 6, 2, 8, 3, 3, 5, 5, 2, 2, 2, 2, 4, 4, 6, 6, 2, 5, 2, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7,
+    2, 6, 2, 8, 3, 3, 5, 5, 2, 2, 2, 2, 4, 4, 6, 6, 2, 5, 2, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7
+]
+
+pub struct Cpu65 {
+    a: u32 = 0
+    x: u32 = 0
+    y: u32 = 0
+    /// Bandierine; il bit 5 è sempre acceso.
+    p: u32 = 36
+    sp: u32 = 0xFF
+    pc: u32 = 0
+    cicli: u64 = 0
+    hz: f64
+    guasto: bool = false
+    rom: Vec<u8>
+    ram: Vec<u8> = []
+    banchi: u64
+    /// Banco da 4 KB per ogni finestra da $8000.
+    finestre: [u64; 8] = [0; 8]
+    a_banchi: bool = false
+    nes: Nes
+    regs: Vec<Reg> = []
+    blocchi: Vec<Blocco> = []
+    /// Memoria dei campioni già annotata.
+    nota: Vec<u8> = []
+    annotati: u64 = 0
+}
+
+priv fn Cpu65.adesso(c: Cpu65) -> f64 { c.cicli.to_f64() / c.hz }
+
+priv fn Cpu65.nes_fino(mut c: Cpu65) {
+    let t = c.adesso()
+    while c.nes.prossimo <= t { c.nes.battito() }
+    c.nes.ora = t
+}
+
+pub fn Cpu65.leggi(mut c: Cpu65, a: u32) -> u32 {
+    if a >= 0x8000 {
+        let k = c.finestre[((a - 0x8000) / 4096).to_u64()] * 4096 + (a % 4096).to_u64()
+        return if k < c.rom.len() { c.rom[k].to_u32() } else { 0 }
+    }
+    if a < 0x2000 { return c.ram[(a % 2048).to_u64()].to_u32() }
+    if a >= 0x6000 { return c.ram[(a - 0x6000).to_u64() + 2048].to_u32() }
+    if a == 0x4015 {
+        c.nes_fino()
+        return c.nes.stato()
+    }
+    0
+}
+
+/// Annota i byte che un campione DMC sta per suonare, se non lo sono già.
+priv fn Cpu65.annota(mut c: Cpu65) {
+    let da = c.nes.dmc_da
+    let n = c.nes.dmc_quanti
+    let diverso = false
+    let b: Vec<u8> = []
+    for j in 0..n {
+        // Oltre la fine la lettura riparte da $8000: il pezzo annotato si ferma lì.
+        if da + j > 0xFFFF { break }
+        let v = c.leggi(da + j).to_u8()
+        let k = (da + j - 0x8000).to_u64()
+        if c.nota[k] != v { diverso = true }
+        c.nota[k] = v
+        b.push(v)
+    }
+    if !diverso || c.blocchi.len() >= 65536 || c.annotati > 4_194_304 { return }
+    let k = c.blocchi.len()
+    c.annotati += b.len()
+    c.regs.push(Reg { quando: (c.adesso() * 44100.0).to_u32(), reg: (k / 256).to_u8(), val: (k % 256).to_u8(), chi: A_MEMORIA })
+    c.blocchi.push(Blocco { da: da, dati: move b })
+}
+
+pub fn Cpu65.scrivi(mut c: Cpu65, a: u32, v: u32) {
+    if a < 0x2000 {
+        c.ram[(a % 2048).to_u64()] = v.to_u8()
+        return
+    }
+    if a >= 0x6000 && a < 0x8000 {
+        c.ram[(a - 0x6000).to_u64() + 2048] = v.to_u8()
+        return
+    }
+    if a >= 0x5FF8 && a < 0x6000 {
+        if c.a_banchi { c.finestre[(a - 0x5FF8).to_u64()] = v.to_u64() % c.banchi }
+        return
+    }
+    if a >= 0x4000 && a < 0x4018 && a != 0x4014 && a != 0x4016 {
+        c.nes_fino()
+        if a == 0x4015 && (v & 16) != 0 && !c.nes.suona_dmc() { c.annota() }
+        c.nes.scrivi(a - 0x4000, v.to_u8())
+        if c.regs.len() < 4_000_000 {
+            c.regs.push(Reg { quando: (c.adesso() * 44100.0).to_u32(), reg: (a - 0x4000).to_u8(), val: v.to_u8(), chi: A_NES })
+        } else { c.guasto = true }
+    }
+}
+
+priv fn Cpu65.prendi(mut c: Cpu65) -> u32 {
+    let k = c.pc
+    c.pc = (k + 1) & 0xFFFF
+    c.leggi(k)
+}
+
+priv fn Cpu65.prendi2(mut c: Cpu65) -> u32 {
+    let l = c.prendi()
+    l | (c.prendi() << 8)
+}
+
+priv fn Cpu65.metti(mut c: Cpu65, v: u32) {
+    c.ram[(256 + c.sp).to_u64()] = v.to_u8()
+    c.sp = (c.sp + 255) & 255
+}
+
+priv fn Cpu65.togli(mut c: Cpu65) -> u32 {
+    c.sp = (c.sp + 1) & 255
+    c.ram[(256 + c.sp).to_u64()].to_u32()
+}
+
+/// Mette in pila un ritorno: RTS riparte dal byte dopo.
+pub fn Cpu65.spingi(mut c: Cpu65, dove: u32) {
+    let r = (dove + 0xFFFF) & 0xFFFF
+    c.metti(r >> 8)
+    c.metti(r & 255)
+}
+
+priv fn Cpu65.segni(mut c: Cpu65, v: u32) {
+    c.p = (c.p & 125) | (v & 128) | (if v == 0 { FZ6 } else { 0 })
+}
+
+priv fn Cpu65.riporto(mut c: Cpu65, si: bool) { c.p = (c.p & 254) | (if si { 1u32 } else { 0u32 }) }
+
+priv fn Cpu65.somma(mut c: Cpu65, v: u32) {
+    let s = c.a + v + (c.p & 1)
+    let r = s & 255
+    let trabocca = ((c.a ^ r) & (v ^ r) & 128) != 0
+    c.p = (c.p & 191) | (if trabocca { FV6 } else { 0 })
+    c.riporto(s > 255)
+    c.a = r
+    c.segni(r)
+}
+
+priv fn Cpu65.confronta(mut c: Cpu65, con: u32, v: u32) {
+    c.riporto(con >= v)
+    c.segni((con + 256 - v) & 255)
+}
+
+/// Le operazioni che leggono e riscrivono: ASL ROL LSR ROR, poi DEC INC.
+priv fn Cpu65.gira(mut c: Cpu65, op: u32, v: u32) -> u32 {
+    let porta = c.p & 1
+    let r: u32 = match op {
+        0 => (v * 2) & 255
+        1 => ((v * 2) & 255) | porta
+        2 => v / 2
+        3 => (v / 2) | (porta * 128)
+        6 => (v + 255) & 255
+        _ => (v + 1) & 255
+    }
+    if op < 2 { c.riporto(v >= 128) } else if op < 4 { c.riporto((v & 1) != 0) }
+    c.segni(r)
+    r
+}
+
+/// Le otto operazioni sull'accumulatore; 4 e 5 (scrivi e leggi) si trattano fuori.
+priv fn Cpu65.calcola(mut c: Cpu65, op: u32, v: u32) {
+    match op {
+        0 => c.a = c.a | v
+        1 => c.a = c.a & v
+        2 => c.a = c.a ^ v
+        3 => {
+            c.somma(v)
+            return
+        }
+        5 => c.a = v
+        6 => {
+            let a = c.a
+            c.confronta(a, v)
+            return
+        }
+        _ => {
+            c.somma(v ^ 255)
+            return
+        }
+    }
+    let r = c.a
+    c.segni(r)
+}
+
+priv fn Cpu65.salto(mut c: Cpu65, si: bool) {
+    let d = c.prendi()
+    if !si { return }
+    let da = c.pc
+    c.pc = (da + d + (if d >= 128 { 0xFF00 } else { 0 })) & 0xFFFF
+    c.cicli += if (da ^ c.pc) >= 256 { 2 } else { 1 }
+}
+
+/// Indirizzo dell'operando; `modo` è il campo di tre bit dell'istruzione, `con_y` scambia X e Y.
+priv fn Cpu65.indirizzo(mut c: Cpu65, modo: u32, con_y: bool, paga: bool) -> u32 {
+    let i = if con_y { c.y } else { c.x }
+    match modo {
+        0 => {
+            let z = (c.prendi() + c.x) & 255
+            return c.leggi(z) | (c.leggi((z + 1) & 255) << 8)
+        }
+        1 => return c.prendi()
+        3 => return c.prendi2()
+        5 => return (c.prendi() + i) & 255
+        _ => {}
+    }
+    let base: u32 = 0
+    let piu = i
+    if modo == 4 {
+        let z = c.prendi()
+        base = c.leggi(z) | (c.leggi((z + 1) & 255) << 8)
+        piu = c.y
+    } else {
+        base = c.prendi2()
+        if modo == 6 { piu = c.y }
+    }
+    let r = (base + piu) & 0xFFFF
+    if paga && (r ^ base) >= 256 { c.cicli += 1 }
+    r
+}
+
+pub fn Cpu65.avanti(mut c: Cpu65) {
+    let op = c.prendi()
+    c.cicli += DURATE[op.to_u64()].to_u64()
+    let gruppo = op & 3
+    let modo = (op >> 2) & 7
+    let f = op >> 5
+    match gruppo {
+        1 => {
+            if op == 0x89 {
+                let _ = c.prendi()
+                return
+            }
+            if modo == 2 {
+                let v = c.prendi()
+                c.calcola(f, v)
+                return
+            }
+            let k = c.indirizzo(modo, false, f != 4)
+            if f == 4 {
+                let v = c.a
+                c.scrivi(k, v)
+            } else {
+                let v = c.leggi(k)
+                c.calcola(f, v)
+            }
+        }
+        2 => c.gruppo_due(op, modo, f)
+        0 => c.gruppo_zero(op, modo, f)
+        _ => c.fuori_elenco(op, modo, f)
+    }
+}
+
+priv fn Cpu65.gruppo_due(mut c: Cpu65, op: u32, modo: u32, f: u32) {
+    if modo == 4 || (modo == 0 && f < 4) {
+        // Istruzioni che bloccano il processore vero.
+        c.guasto = true
+        return
+    }
+    if modo == 0 {
+        let v = c.prendi()
+        if op == 0xA2 {
+            c.x = v
+            c.segni(v)
+        }
+        return
+    }
+    if modo == 2 {
+        if f < 4 {
+            let a = c.a
+            c.a = c.gira(f, a)
+            return
+        }
+        match op {
+            0x8A => c.a = c.x
+            0xAA => c.x = c.a
+            0xCA => c.x = (c.x + 255) & 255
+            _ => return
+        }
+        let r = if op == 0x8A { c.a } else { c.x }
+        c.segni(r)
+        return
+    }
+    if modo == 6 {
+        if op == 0x9A { c.sp = c.x }
+        if op == 0xBA {
+            c.x = c.sp
+            let r = c.x
+            c.segni(r)
+        }
+        return
+    }
+    let k = c.indirizzo(modo, f == 4 || f == 5, f == 5)
+    if op == 0x9E {
+        // SHX: valore poco affidabile anche sul processore vero.
+        let v = c.x & (((k >> 8) + 1) & 255)
+        c.scrivi(k, v)
+        return
+    }
+    if f == 4 {
+        let v = c.x
+        c.scrivi(k, v)
+        return
+    }
+    let v = c.leggi(k)
+    if f == 5 {
+        c.x = v
+        c.segni(v)
+        return
+    }
+    let r = c.gira(f, v)
+    c.scrivi(k, r)
+}
+
+priv fn Cpu65.gruppo_zero(mut c: Cpu65, op: u32, modo: u32, f: u32) {
+    if modo == 4 {
+        let b = match f / 2 {
+            0 => FN6
+            1 => FV6
+            2 => FC6
+            _ => FZ6
+        }
+        let si = (c.p & b) != 0
+        c.salto(si == (f % 2 == 1))
+        return
+    }
+    match op {
+        0x00 => {
+            let _ = c.prendi()
+            let r = c.pc
+            c.metti(r >> 8)
+            c.metti(r & 255)
+            let p = c.p | 48
+            c.metti(p)
+            c.p = c.p | FI6
+            c.pc = c.leggi(0xFFFE) | (c.leggi(0xFFFF) << 8)
+            return
+        }
+        0x20 => {
+            let k = c.prendi2()
+            let r = c.pc
+            c.spingi(r)
+            c.pc = k
+            return
+        }
+        0x40 => {
+            c.p = (c.togli() & 207) | 32
+            let l = c.togli()
+            c.pc = l | (c.togli() << 8)
+            return
+        }
+        0x60 => {
+            let l = c.togli()
+            c.pc = ((l | (c.togli() << 8)) + 1) & 0xFFFF
+            return
+        }
+        0x4C => {
+            c.pc = c.prendi2()
+            return
+        }
+        0x6C => {
+            // Il processore vero non cambia pagina fra i due byte.
+            let k = c.prendi2()
+            c.pc = c.leggi(k) | (c.leggi((k & 0xFF00) | ((k + 1) & 255)) << 8)
+            return
+        }
+        0x08 => {
+            let p = c.p | 48
+            c.metti(p)
+            return
+        }
+        0x28 => {
+            c.p = (c.togli() & 207) | 32
+            return
+        }
+        0x48 => {
+            let a = c.a
+            c.metti(a)
+            return
+        }
+        0x68 => {
+            c.a = c.togli()
+            let a = c.a
+            c.segni(a)
+            return
+        }
+        0x88 | 0xC8 => {
+            c.y = (c.y + (if op == 0x88 { 255u32 } else { 1u32 })) & 255
+            let r = c.y
+            c.segni(r)
+            return
+        }
+        0xA8 => {
+            c.y = c.a
+            let r = c.y
+            c.segni(r)
+            return
+        }
+        0xE8 => {
+            c.x = (c.x + 1) & 255
+            let r = c.x
+            c.segni(r)
+            return
+        }
+        0x98 => {
+            c.a = c.y
+            let r = c.a
+            c.segni(r)
+            return
+        }
+        0x18 | 0x38 => {
+            c.riporto(op == 0x38)
+            return
+        }
+        0x58 => {
+            c.p = c.p & 251
+            return
+        }
+        0x78 => {
+            c.p = c.p | FI6
+            return
+        }
+        0xB8 => {
+            c.p = c.p & 191
+            return
+        }
+        0xD8 => {
+            c.p = c.p & 247
+            return
+        }
+        0xF8 => {
+            c.p = c.p | 8
+            return
+        }
+        _ => {}
+    }
+    // Restano BIT, STY, LDY, CPY, CPX e le istruzioni che leggono e non fanno nulla.
+    let v: u32 = 0
+    if modo == 0 { v = c.prendi() } else {
+        let k = c.indirizzo(modo, false, f != 4)
+        if op == 0x9C {
+            let y = c.y & (((k >> 8) + 1) & 255)
+            c.scrivi(k, y)
+            return
+        }
+        if f == 4 {
+            let y = c.y
+            c.scrivi(k, y)
+            return
+        }
+        v = c.leggi(k)
+    }
+    if f == 1 && (modo == 1 || modo == 3) {
+        c.p = (c.p & 61) | (v & 192) | (if (c.a & v) == 0 { FZ6 } else { 0 })
+    } else if f == 5 {
+        c.y = v
+        c.segni(v)
+    } else if f == 6 && (modo < 4) {
+        let y = c.y
+        c.confronta(y, v)
+    } else if f == 7 && (modo < 4) {
+        let x = c.x
+        c.confronta(x, v)
+    }
+}
+
+/// Le istruzioni non ufficiali che qualche gioco usa davvero.
+priv fn Cpu65.fuori_elenco(mut c: Cpu65, op: u32, modo: u32, f: u32) {
+    if modo == 2 {
+        let v = c.prendi()
+        match op {
+            0x0B | 0x2B => {
+                c.calcola(1, v)
+                let n = c.a >= 128
+                c.riporto(n)
+            }
+            0x4B => {
+                let r = c.a & v
+                c.a = c.gira(2, r)
+            }
+            0x6B => {
+                let r = ((c.a & v) / 2) | ((c.p & 1) * 128)
+                c.a = r
+                c.segni(r)
+                c.riporto((r & 64) != 0)
+                c.p = (c.p & 191) | (if (((r >> 6) ^ (r >> 5)) & 1) != 0 { FV6 } else { 0 })
+            }
+            0xAB => {
+                c.a = v
+                c.x = v
+                c.segni(v)
+            }
+            0xCB => {
+                let k = c.a & c.x
+                c.confronta(k, v)
+                c.x = (k + 256 - v) & 255
+            }
+            0xEB => c.calcola(7, v)
+            _ => {
+                c.a = c.x & v
+                let r = c.a
+                c.segni(r)
+            }
+        }
+        return
+    }
+    // Quattro istruzioni instabili (AHX, TAS, LAS): si leggono e basta.
+    if op == 0x93 || op == 0x9B || op == 0x9F || op == 0xBB {
+        let _ = c.indirizzo(modo, true, op == 0xBB)
+        return
+    }
+    let k = c.indirizzo(modo, f == 4 || f == 5, f == 5)
+    if f == 4 {
+        let v = c.a & c.x
+        c.scrivi(k, v)
+        return
+    }
+    let v = c.leggi(k)
+    if f == 5 {
+        c.a = v
+        c.x = v
+        c.segni(v)
+        return
+    }
+    let r = c.gira(f, v)
+    c.scrivi(k, r)
+    // SLO RLA SRE RRA, poi DCP e ISC.
+    c.calcola(f, r)
+}

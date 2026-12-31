@@ -1,8 +1,8 @@
 // Ponte fra pagina e modulo Blood: apre i brani e ne legge le note.
-export const ERRORI = { 1: 'Non è un file MIDI, VGM o GBS.', 2: 'File troncato: manca una parte.', 3: 'Formato MIDI 2 non gestito.',
+export const ERRORI = { 1: 'Non è un file MIDI, VGM, GBS o NSF.', 2: 'File troncato: manca una parte.', 3: 'Formato MIDI 2 non gestito.',
   4: 'Divisione del tempo non valida.', 5: 'File rovinato: evento non valido.', 6: 'File troppo grande.', 7: 'Nessuna nota nel file.',
-  8: 'Questo VGM non viene da un Game Boy.',
-  9: 'File GBS rovinato, o brano inesistente.', 10: 'Il programma dentro il GBS si è bloccato su questo brano.' };
+  8: 'Questo VGM viene da una macchina non gestita: qui si aprono Game Boy, NES, Master System e Mega Drive.',
+  9: 'File GBS o NSF rovinato, o brano inesistente.', 10: 'Il programma dentro il file si è bloccato su questo brano.' };
 export const MAX = 16777216;
 // Usato anche nel filo audio (voce.js ne ha una copia minima).
 export async function caricaMotore() {
@@ -19,20 +19,20 @@ export async function caricaMotore() {
     if (!dati.length) return { errore: ERRORI[1] };
     if (dati.length > MAX) return { errore: ERRORI[6] };
     try {
-      const p = riserva(dati.length), q = riserva(36);
+      const p = riserva(dati.length), q = riserva(40);
       new Uint8Array(e.memory.buffer, p, dati.length).set(dati);
-      const k = e.sy_mot_apri(p, dati.length, brano, secondi, q, 9);
-      const s = new Uint32Array(e.memory.buffer, q, 9).slice();
-      e.blood_free(p, dati.length); e.blood_free(q, 36);
+      const k = e.sy_mot_apri(p, dati.length, brano, secondi, q, 10);
+      const s = new Uint32Array(e.memory.buffer, q, 10).slice();
+      e.blood_free(p, dati.length); e.blood_free(q, 40);
       if (!k) return { errore: ERRORI[s[0]] || 'Errore sconosciuto.', codice: s[0], brani: s[7], primo: s[8] };
       if (h) e.sy_mot_chiudi(h);
       h = k; n = s[2];
-      return { n, vgm: s[4] >= 9, gbs: s[4] === 10, brani: s[7], primo: s[8], registri: s[4] === 10 ? registri() : null, durata: s[5] / 1000, note: note(), battute: leggi(e.sy_mot_battute, s[6]), canali: canali() };
+      return { n, vgm: s[4] >= 9, gbs: s[4] === 10, nsf: s[4] === 11, macchina: s[9], brani: s[7], primo: s[8], registri: s[4] >= 10 ? registri() : null, durata: s[5] / 1000, note: note(), battute: leggi(e.sy_mot_battute, s[6]), canali: canali() };
     } catch (x) { nuovo(); return { errore: 'Il motore si è fermato su questo file: ' + x.message }; }
   }
   // 8 numeri per nota: inizio, durata, tasto, forza, canale, parte, duty (255 ignoto), 1 se batteria.
   const note = () => leggi(e.sy_mot_note, n * 8);
-  // Un GBS già suonato una volta, riscritto come VGM: il filo audio non deve emulare il processore.
+  // Un GBS o NSF già suonato una volta, riscritto come VGM: il filo audio non deve emulare il processore.
   const registri = () => { const n = e.sy_mot_vgm(h, 0, 0) >>> 0, p = riserva(n); e.sy_mot_vgm(h, p, n); const v = new Uint8Array(e.memory.buffer, p, n).slice(); e.blood_free(p, n); return v; };
   // Un timbro e un duty per ogni canale in uso.
   const canali = () => { const v = leggi(e.sy_mot_canali, 33); return Array.from({ length: v[0] }, (_, i) => ({ timbro: v[1 + i * 2], duty: v[2 + i * 2] })); };

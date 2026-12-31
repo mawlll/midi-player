@@ -1,0 +1,305 @@
+/// Circuito audio del NES (2A03): due quadre, triangolo, rumore, campioni DMC.
+/// Registri da 0 = $4000 a 23 = $4017.
+namespace motore
+
+pub const NES_HZ: f64 = 1789773.0
+pub const NES_PAL: f64 = 1662607.0
+
+priv const LUNGHEZZE: [u8; 32] = [10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30]
+priv const RUMORI: [u32; 16] = [4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068]
+priv const RUMORI_PAL: [u32; 16] = [4, 8, 14, 30, 60, 88, 118, 148, 188, 236, 354, 472, 708, 944, 1890, 3778]
+priv const PASSI_DMC: [u32; 16] = [428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54]
+priv const PASSI_DMC_PAL: [u32; 16] = [398, 354, 316, 298, 276, 236, 210, 198, 176, 148, 132, 118, 98, 78, 66, 50]
+
+/// Quadre e rumore; il triangolo ne usa solo una parte.
+@derive(Copy)
+pub struct CanaleNes {
+    attivo: bool = false
+    t: u32 = 0
+    duty: u8 = 2
+    /// Volume fisso, o passo dell'inviluppo.
+    v: u8 = 0
+    fisso: bool = false
+    ferma: bool = false
+    da_capo: bool = false
+    cala: u8 = 0
+    conta: u8 = 0
+    lung: u8 = 0
+    /// Variazione automatica dell'altezza.
+    sw_on: bool = false
+    sw_p: u8 = 0
+    sw_giu: bool = false
+    sw_s: u32 = 0
+    sw_conta: u8 = 0
+    sw_nuovo: bool = false
+    inneschi: u32 = 0
+}
+
+@derive(Copy)
+pub struct Nes {
+    hz_base: f64 = 1789773.0
+    pal: bool = false
+    c: [CanaleNes; 4] = [CanaleNes {}, CanaleNes {}, CanaleNes {}, CanaleNes {}]
+    osc: [audio.ChipOsc; 3] = [audio.ChipOsc {}, audio.ChipOsc {}, audio.ChipOsc {}]
+    tri_carico: u8 = 0
+    tri_conta: u8 = 0
+    tri_nuovo: bool = false
+    tri_ult: f32 = 0.0
+    corto: bool = false
+    lfsr: u32 = 1
+    rum_acc: f32 = 0.0
+    rum_out: f32 = 0.0
+    cinque: bool = false
+    passo: u32 = 0
+    /// Tempo attuale e prossimo battito, in secondi del brano.
+    ora: f64 = 0.0
+    prossimo: f64 = 0.0041667
+    dmc_passo: u32 = 428
+    dmc_giro: bool = false
+    dmc_da: u32 = 0xC000
+    dmc_quanti: u32 = 1
+    dmc_liv: u8 = 0
+    dmc_on: bool = false
+    dmc_fine: f64 = 0.0
+    dmc_p: u32 = 0xC000
+    dmc_resta: u32 = 0
+    dmc_byte: u32 = 0
+    dmc_bit: u32 = 0
+    dmc_acc: f32 = 0.0
+    dmc_media: f32 = 0.0
+    dmc_inneschi: u32 = 0
+}
+
+pub fn Nes.nuovo(pal: bool, hz: f64) -> Nes { Nes { pal: pal, hz_base: hz, prossimo: 7457.5 / hz } }
+
+pub fn Nes.quarto(a: Nes) -> f64 { 7457.5 / a.hz_base }
+
+priv fn Nes.inizia_dmc(mut a: Nes) {
+    a.dmc_p = a.dmc_da
+    a.dmc_resta = a.dmc_quanti
+    a.dmc_bit = 0
+}
+
+/// Volume di uscita di quadre e rumore, 0-15.
+priv fn volume_nes(c: CanaleNes) -> u8 { if c.fisso { c.v } else { c.cala } }
+
+pub fn Nes.scrivi(mut a: Nes, r: u32, v: u8) {
+    let i = (r / 4).to_u64()
+    let k = r % 4
+    if r < 16 && i != 2 {
+        if k == 0 {
+            let prima = volume_nes(a.c[i])
+            a.c[i].duty = v / 64
+            a.c[i].ferma = (v & 32) != 0
+            a.c[i].fisso = (v & 16) != 0
+            a.c[i].v = v & 15
+            // Un salto in su del volume è una nota ribattuta.
+            if a.c[i].fisso && a.c[i].v > prima + 2 { a.c[i].inneschi = (a.c[i].inneschi + 1) % 1_000_000_000 }
+        } else if k == 1 && i < 2 {
+            a.c[i].sw_on = v >= 128
+            a.c[i].sw_p = (v >> 4) & 7
+            a.c[i].sw_giu = (v & 8) != 0
+            a.c[i].sw_s = (v & 7).to_u32()
+            a.c[i].sw_nuovo = true
+        } else if k == 2 {
+            if i == 3 {
+                let q = (v & 15).to_u64()
+                a.c[3].t = if a.pal { RUMORI_PAL[q] } else { RUMORI[q] }
+                a.corto = v >= 128
+            } else { a.c[i].t = (a.c[i].t & 1792) | v.to_u32() }
+        } else if k == 3 {
+            if i < 2 { a.c[i].t = (a.c[i].t & 255) | ((v & 7).to_u32() << 8) }
+            if a.c[i].attivo { a.c[i].lung = LUNGHEZZE[(v / 8).to_u64()] }
+            a.c[i].da_capo = true
+            if !a.c[i].fisso { a.c[i].inneschi = (a.c[i].inneschi + 1) % 1_000_000_000 }
+        }
+        return
+    }
+    if r == 8 {
+        a.c[2].ferma = v >= 128
+        a.tri_carico = v & 127
+    } else if r == 10 {
+        a.c[2].t = (a.c[2].t & 1792) | v.to_u32()
+    } else if r == 11 {
+        a.c[2].t = (a.c[2].t & 255) | ((v & 7).to_u32() << 8)
+        if a.c[2].attivo { a.c[2].lung = LUNGHEZZE[(v / 8).to_u64()] }
+        a.tri_nuovo = true
+    } else if r == 16 {
+        a.dmc_giro = (v & 64) != 0
+        let q = (v & 15).to_u64()
+        a.dmc_passo = if a.pal { PASSI_DMC_PAL[q] } else { PASSI_DMC[q] }
+    } else if r == 17 {
+        a.dmc_liv = v & 127
+    } else if r == 18 {
+        a.dmc_da = 0xC000 + v.to_u32() * 64
+    } else if r == 19 {
+        a.dmc_quanti = v.to_u32() * 16 + 1
+    } else if r == 21 {
+        for j in 0..4 {
+            a.c[j].attivo = ((v >> j.to_u8()) & 1) != 0
+            if !a.c[j].attivo { a.c[j].lung = 0 }
+        }
+        if (v & 16) == 0 {
+            a.dmc_on = false
+            a.dmc_resta = 0
+        } else if !a.suona_dmc() {
+            a.inizia_dmc()
+            a.dmc_on = true
+            a.dmc_fine = a.ora + (a.dmc_quanti * 8 * a.dmc_passo).to_f64() / a.hz_base
+            a.dmc_inneschi = (a.dmc_inneschi + 1) % 1_000_000_000
+        }
+    } else if r == 23 {
+        a.cinque = v >= 128
+        a.passo = 0
+        a.prossimo = a.ora + a.quarto()
+        if a.cinque {
+            a.quarto_giro()
+            a.mezzo_giro()
+        }
+    }
+}
+
+pub fn Nes.suona_dmc(a: Nes) -> bool { a.dmc_on && (a.dmc_giro || a.ora < a.dmc_fine) }
+
+/// Quello che il processore legge in $4015.
+pub fn Nes.stato(a: Nes) -> u32 {
+    let v: u32 = if a.suona_dmc() { 16 } else { 0 }
+    for j in 0..4 { if a.c[j].lung > 0 { v = v | (1u32 << j.to_u32()) } }
+    v
+}
+
+priv fn Nes.quarto_giro(mut a: Nes) {
+    for i in 0..4 {
+        if i == 2 { continue }
+        if a.c[i].da_capo {
+            a.c[i].da_capo = false
+            a.c[i].cala = 15
+            a.c[i].conta = a.c[i].v
+        } else if a.c[i].conta > 0 {
+            a.c[i].conta -= 1
+        } else {
+            a.c[i].conta = a.c[i].v
+            if a.c[i].cala > 0 { a.c[i].cala -= 1 } else if a.c[i].ferma { a.c[i].cala = 15 }
+        }
+    }
+    if a.tri_nuovo { a.tri_conta = a.tri_carico } else if a.tri_conta > 0 { a.tri_conta -= 1 }
+    if !a.c[2].ferma { a.tri_nuovo = false }
+}
+
+/// Dove porta la variazione automatica; oltre 2047 il canale tace.
+priv fn meta_sw(c: CanaleNes, i: u64) -> u32 {
+    let d = c.t >> c.sw_s
+    if !c.sw_giu { return c.t + d }
+    let q = if i == 0 { d + 1 } else { d }
+    if q > c.t { 0 } else { c.t - q }
+}
+
+priv fn Nes.mezzo_giro(mut a: Nes) {
+    for i in 0..4 { if !a.c[i].ferma && a.c[i].lung > 0 { a.c[i].lung -= 1 } }
+    for i in 0..2 {
+        if a.c[i].sw_conta == 0 && a.c[i].sw_on && a.c[i].sw_s > 0 && a.c[i].t >= 8 {
+            let m = meta_sw(a.c[i], i)
+            if m < 2048 { a.c[i].t = m }
+        }
+        if a.c[i].sw_conta == 0 || a.c[i].sw_nuovo {
+            a.c[i].sw_conta = a.c[i].sw_p
+            a.c[i].sw_nuovo = false
+        } else { a.c[i].sw_conta -= 1 }
+    }
+}
+
+/// Un passo del sequenziatore, circa 240 al secondo.
+pub fn Nes.battito(mut a: Nes) {
+    a.prossimo += a.quarto()
+    a.passo += 1
+    if a.cinque {
+        if a.passo != 4 { a.quarto_giro() }
+        if a.passo == 2 || a.passo >= 5 { a.mezzo_giro() }
+        if a.passo >= 5 { a.passo = 0 }
+    } else {
+        a.quarto_giro()
+        if a.passo % 2 == 0 { a.mezzo_giro() }
+        if a.passo >= 4 { a.passo = 0 }
+    }
+}
+
+pub fn Nes.hz(a: Nes, i: u64) -> f32 {
+    if i == 3 { return (a.hz_base / std.num.max(a.c[3].t, 4).to_f64()).to_f32() }
+    let d: f64 = if i == 2 { 32.0 } else { 16.0 }
+    (a.hz_base / (d * (a.c[i].t + 1).to_f64())).to_f32()
+}
+
+pub fn Nes.volume(a: Nes, i: u64) -> u8 {
+    if i == 2 { return 12 }
+    if i == 4 { return 15 }
+    volume_nes(a.c[i])
+}
+
+pub fn Nes.udibile(a: Nes, i: u64) -> bool {
+    if i == 4 { return a.suona_dmc() }
+    if a.c[i].lung == 0 { return false }
+    if i == 2 { return a.tri_conta > 0 && a.c[2].t > 3 }
+    if volume_nes(a.c[i]) == 0 { return false }
+    if i == 3 { return true }
+    a.c[i].t >= 8 && (a.c[i].sw_giu || meta_sw(a.c[i], i) < 2048)
+}
+
+/// Prossimo campione di un canale; `rom` è la memoria da $8000 in su, per i campioni DMC.
+pub fn Nes.campione(mut a: Nes, i: u64, rom: Vec<u8>) -> f32 {
+    if i == 4 { return a.campione_dmc(rom) }
+    if !a.udibile(i) {
+        // Il triangolo fermo resta dov'è: lo si lascia sfumare.
+        if i != 2 { return 0.0 }
+        a.tri_ult *= 0.999
+        return a.tri_ult * 1.13
+    }
+    let hz = a.hz(i)
+    if i == 2 {
+        a.tri_ult = a.osc[2].step_triangle(hz)
+        return a.tri_ult * 1.13
+    }
+    let v = volume_nes(a.c[i]).to_f32() / 15.0
+    if i < 2 { return a.osc[i].step_pulse(hz, duty_da(a.c[i].duty.to_u32())) * v }
+    a.rum_acc += hz / 48000.0
+    if a.rum_acc >= 1.0 {
+        let somma: f32 = 0.0
+        let n: f32 = 0.0
+        while a.rum_acc >= 1.0 {
+            a.rum_acc -= 1.0
+            let b = (a.lfsr ^ (a.lfsr >> (if a.corto { 6u32 } else { 1u32 }))) & 1
+            a.lfsr = (a.lfsr >> 1) | (b << 14)
+            somma += if (a.lfsr & 1) == 0 { 1.0 } else { -1.0 }
+            n += 1.0
+        }
+        a.rum_out = somma / n
+    }
+    a.rum_out * v * 0.66
+}
+
+priv fn Nes.campione_dmc(mut a: Nes, rom: Vec<u8>) -> f32 {
+    if a.dmc_on && (a.dmc_resta > 0 || a.dmc_bit > 0) {
+        a.dmc_acc += (a.hz_base / a.dmc_passo.to_f64() / 48000.0).to_f32()
+        while a.dmc_acc >= 1.0 {
+            a.dmc_acc -= 1.0
+            if a.dmc_bit == 0 {
+                if a.dmc_resta == 0 { break }
+                let k = (a.dmc_p - 0x8000).to_u64()
+                a.dmc_byte = if k < rom.len() { rom[k].to_u32() } else { 0x55 }
+                a.dmc_bit = 8
+                a.dmc_p = if a.dmc_p >= 0xFFFF { 0x8000 } else { a.dmc_p + 1 }
+                a.dmc_resta -= 1
+                if a.dmc_resta == 0 && a.dmc_giro {
+                    a.dmc_p = a.dmc_da
+                    a.dmc_resta = a.dmc_quanti
+                }
+            }
+            if (a.dmc_byte & 1) != 0 { if a.dmc_liv < 126 { a.dmc_liv += 2 } } else if a.dmc_liv > 1 { a.dmc_liv -= 2 }
+            a.dmc_byte = a.dmc_byte >> 1
+            a.dmc_bit -= 1
+        }
+    }
+    // Il livello di riposo si toglie piano: conta solo la variazione.
+    let x = a.dmc_liv.to_f32() / 63.5
+    a.dmc_media += (x - a.dmc_media) * 0.0008
+    (x - a.dmc_media) * 2.6
+}
