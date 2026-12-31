@@ -1,0 +1,35 @@
+# Il sito di presentazione, staccato dal programma: docker compose -f sito/docker-compose.yml up -d --build
+name: midi_player_sito
+services:
+  sito:
+    build: .
+    image: midi_player_sito
+    container_name: midi_player_sito
+    ports:
+      - "127.0.0.1:7013:8080"
+    networks: [sito]
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 64m
+    cpus: "0.5"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+networks:
+  sito:

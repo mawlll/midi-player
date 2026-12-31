@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>What it does not do, and what is untested - MIDI Player</title><meta name="description" content="Worth reading before you rely on it for a lesson">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9faf9"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151517">
+<link rel="canonical" href="https://midi-player.multiutility.space/en/limits">
+<link rel="alternate" hreflang="it" href="https://midi-player.multiutility.space/limiti"><link rel="alternate" hreflang="en" href="https://midi-player.multiutility.space/en/limits"><link rel="alternate" hreflang="x-default" href="https://midi-player.multiutility.space/limiti">
+<meta property="og:type" content="website"><meta property="og:site_name" content="MIDI Player"><meta property="og:title" content="What it does not do, and what is untested - MIDI Player"><meta property="og:description" content="Worth reading before you rely on it for a lesson"><meta property="og:url" content="https://midi-player.multiutility.space/en/limits"><meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="it_IT">
+<meta property="og:image" content="https://midi-player.multiutility.space/img/cascata-en.webp"><meta property="og:image:width" content="1600"><meta property="og:image:height" content="1000"><meta property="og:image:alt" content="Falling notes view: notes colored by channel drop onto the keys of a keyboard"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icona.svg?v=bfea5e118c" type="image/svg+xml">
+<link rel="preload" href="/caratteri/barlow-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/caratteri/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/luce.js?v=db33ba48ff"></script>
+<link rel="stylesheet" href="/stile.css?v=1a37e4caa6">
+</head>
+<body>
+<a class="salta" href="#contenuto">Skip to content</a>
+<header class="cima"><div class="giro">
+<a class="marca" href="/en/"><img src="/icona.svg?v=bfea5e118c" width="28" height="28" alt="">MIDI Player</a>
+<nav class="voci" aria-label="Pages"><ul><li><a href="/en/features">Features</a></li><li><a href="/en/formats">Formats</a></li><li><a href="/en/install">Install</a></li><li><a href="/en/limits" aria-current="page">Limits</a></li><li><a href="/en/news">News</a></li><li><a href="/en/privacy">Privacy</a></li></ul></nav>
+<div class="attrezzi"><a class="apri" href="https://synth.multiutility.space/">Open the player</a><a class="git" href="https://github.com/mawlll/midi-player">GitHub</a><a class="lingua" href="/limiti" hreflang="it" lang="it">Italiano</a>
+<button class="luce" type="button" aria-label="Dark theme" title="Dark theme"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path fill="currentColor" stroke="none" d="M12 3.75a8.25 8.25 0 0 1 0 16.5z"/></svg></button>
+<details class="menu"><summary aria-label="Pages"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></summary><nav aria-label="Pages"><ul><li><a href="/en/features">Features</a></li><li><a href="/en/formats">Formats</a></li><li><a href="/en/install">Install</a></li><li><a href="/en/limits" aria-current="page">Limits</a></li><li><a href="/en/news">News</a></li><li><a href="/en/privacy">Privacy</a></li><li><a class="apri" href="https://synth.multiutility.space/">Open the player</a></li><li><a href="https://github.com/mawlll/midi-player">GitHub</a></li></ul></nav></details></div>
+</div></header>
+<main id="contenuto" tabindex="-1">
+<div class="giro titolo"><h1>What it does not do, and what is untested</h1><p>Worth reading before you rely on it for a lesson</p></div>
+<div class="giro sezioni">
+<section aria-labelledby="the-score-is-approximate"><h2 id="the-score-is-approximate">The score is approximate</h2><div class="corpo"><p>Rhythms are rounded to sixteenths and triplets. A MIDI file played by hand is written only roughly.</p><p>There is one voice per hand: a held note is shortened when the same hand plays another.</p><p>The score and the split hands work with MIDI files only.</p><figure class="spartito"><picture><source media="(max-width: 560px)" srcset="/img/spartito-tel-en.webp?v=c60e9400a6" width="883" height="547"><img src="/img/spartito-en.webp?v=8045e39f3e" width="1530" height="560" alt="Score view: bars of the sample song on a grand staff, with the notes being played in red" loading="lazy" decoding="async"></picture></figure></div></section>
+<section aria-labelledby="the-fingers-are-a-calculation"><h2 id="the-fingers-are-a-calculation">The fingers are a calculation</h2><div class="corpo"><p>The program looks for the easiest way from one note to the next. It does not know your hand and does not replace a teacher.</p></div></section>
+<section aria-labelledby="midi"><h2 id="midi">MIDI</h2><div class="corpo"><p>If a part changes instrument halfway through, the change is ignored: the first one counts.</p></div></section>
+<section aria-labelledby="console-music"><h2 id="console-music">Console music</h2><div class="corpo"><p>VGM, GBS and NSF were tested with files written for this project, not with files from commercial games. Some may sound wrong or not start.</p><p>GBS programs that rely on interrupts may not play.</p></div></section>
+<section aria-labelledby="midi-keyboards"><h2 id="midi-keyboards">MIDI keyboards</h2><div class="corpo"><p>The automatic tests use a simulated MIDI keyboard. There is no list of tested brands and models: if yours is not detected, report it on GitHub with the model and the browser.</p></div></section>
+<section aria-labelledby="browsers"><h2 id="browsers">Browsers</h2><div class="corpo"><p>The page is tested automatically in Chromium, Firefox and WebKit, the engine behind Safari, but not in Safari itself or on real phones.</p><p>In Firefox, the tests that need audio are skipped when the test machine has none.</p><p>Safari does not support MIDI keyboards: there you have the computer keys, the mouse and your fingers.</p></div></section>
+<section aria-labelledby="sound"><h2 id="sound">Sound</h2><div class="corpo"><p>The instruments are calculated, and you can hear it. WAV files are mono, and only for songs of up to 20 minutes.</p></div></section>
+</div>
+</main>
+<footer class="fondo"><div class="giro">
+<ul><li><a href="https://github.com/mawlll/midi-player">Code on GitHub</a></li><li><a href="https://github.com/mawlll/midi-player/issues">Report a problem</a></li><li><a href="https://github.com/mawlll/midi-player/blob/main/LICENSE">Free software, GPL-3.0 or later</a></li></ul>
+<div><p>The music on this site was written for the project. It does not come from games.</p><p>Console names are trademarks of their respective owners. MIDI Player is not affiliated with them or endorsed by them.</p></div>
+</div></footer>
+</body>
+</html>
