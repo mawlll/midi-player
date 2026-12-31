@@ -15,6 +15,7 @@ const it = {
     invitoTasti: 'Dopo un clic valgono anche i tasti Z-M e Q-P del computer',
     tastiera: 'Tastiera suonabile: con i tasti del computer, due ottave da Z a M e da Q a P',
     blocchi: [
+      { id: 'video', titolo: 'Guardalo mentre suona', testo: 'Le note che scendono, le onde dei canali, lo spartito e il brano che aspetta il tasto giusto. Immagini e suono vengono dal programma.', immagine: 'video' },
       { id: 'canali', titolo: 'Quattro canali, uno alla volta', testo: 'Un Game Boy ha due onde quadre, un’onda disegnata e un rumore. La vista Canali mostra la forma d’onda, il volume e la nota di ciascuno mentre suona. Puoi mettere muti gli altri e ascoltare solo il basso.', immagine: 'canali' },
       { id: 'studio', titolo: 'Il brano aspetta la tua nota', testo: 'Scegli la mano destra o la sinistra: il programma suona l’altra e si ferma finché non premi il tasto giusto. Poi ti dice in quali battute sbagli e te le fa ripetere finché non ne escono due di fila pulite.', immagine: 'studio' },
       { id: 'spartito', titolo: 'Lo stesso brano sul pentagramma', testo: 'Dai file MIDI ricava un doppio pentagramma che scorre insieme alla musica. I ritmi sono arrotondati: serve a orientarsi, non sostituisce un’edizione stampata.', immagine: 'spartito' },
@@ -146,7 +147,7 @@ const it = {
     marchi: 'I nomi delle console sono marchi dei rispettivi proprietari. MIDI Player non è affiliato a loro né approvato da loro.',
     musica: 'La musica di questo sito è stata scritta per il progetto. Non viene da giochi.',
   },
-  immagini: {
+  immagini: { video: 'Video dimostrativo del programma, con suono',
     cascata: 'Vista Cascata: note colorate per canale scendono sui tasti di una tastiera',
     canali: 'Vista Canali: per ogni canale la forma d’onda, il volume e la nota che suona',
     spartito: 'Vista Spartito: battute del brano di prova su un doppio pentagramma, con le note che suonano in rosso',
@@ -171,6 +172,7 @@ const en = {
     invitoTasti: 'After a click, computer keys Z-M and Q-P work too',
     tastiera: 'Playable keyboard: with computer keys, two octaves from Z to M and from Q to P',
     blocchi: [
+      { id: 'video', titolo: 'Watch it play', testo: 'Falling notes, channel waveforms, the staff, and the song waiting for the right key. Picture and sound come from the program.', immagine: 'video' },
       { id: 'canali', titolo: 'Four channels, one at a time', testo: 'A Game Boy has two square waves, one drawn wave and one noise. The Channels view shows the waveform, volume and note of each as it plays. You can mute the others and listen to the bass alone.', immagine: 'canali' },
       { id: 'studio', titolo: 'The song waits for your note', testo: 'Choose the right or the left hand: the program plays the other and stops until you press the right key. Then it tells you which bars you get wrong and repeats them until you play each one cleanly twice in a row.', immagine: 'studio' },
       { id: 'spartito', titolo: 'The same song on a staff', testo: 'From a MIDI file it works out a grand staff that scrolls with the music. Rhythms are rounded: it helps you find your place, it does not replace a printed edition.', immagine: 'spartito' },
@@ -302,7 +304,7 @@ const en = {
     marchi: 'Console names are trademarks of their respective owners. MIDI Player is not affiliated with them or endorsed by them.',
     musica: 'The music on this site was written for the project. It does not come from games.',
   },
-  immagini: {
+  immagini: { video: 'Demo video of the program with sound',
     cascata: 'Falling notes view: notes colored by channel drop onto the keys of a keyboard',
     canali: 'Channels view: the waveform, volume and current note of each channel',
     spartito: 'Score view: bars of the sample song on a grand staff, with the notes being played in red',

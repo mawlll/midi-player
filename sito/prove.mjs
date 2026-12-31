@@ -41,7 +41,7 @@ function intestazioni(r, nome = r.path) {
 
 const TIPI = {
   html: 'text/html', css: 'text/css', js: 'application/javascript', mjs: 'application/javascript', wasm: 'application/wasm',
-  webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', mid: 'audio/midi', xml: 'text/xml', txt: 'text/plain',
+  webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', mid: 'audio/midi', mp4: 'video/mp4', xml: 'text/xml', txt: 'text/plain',
 };
 const est = (p) => (p.match(/\.([a-z0-9]+)$/i) || [, 'html'])[1].toLowerCase();
 const attributi = (t) => Object.fromEntries([...t.matchAll(/([a-zA-Z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g)]
@@ -98,6 +98,7 @@ for (const u of loc) {
   for (const t of ['script', 'img', 'source', 'audio', 'video', 'iframe', 'embed'])
     for (const a of etichette(h, t)) {
       if (a.src) segna(a.src, p, true);
+      if (a.poster) segna(a.poster, p, true);
       for (const s of (a.srcset || '').split(',')) if (s.trim()) segna(s.trim().split(/\s+/)[0], p, true);
       if (t === 'img') ok('alt' in a, `${p}: immagine senza alt: ${a.src}`);
     }
@@ -144,7 +145,7 @@ for (const [p, da] of risorse) { // la Map cresce mentre la si legge: voluto
     ok(!/document\.cookie/.test(r.testo), `${p}: usa i cookie`);
   }
 }
-for (const tipo of ['css', 'js', 'wasm', 'svg', 'webp', 'woff2', 'mid']) ok([...viste].some(([p, r]) => est(p) === tipo && r.stato === 200), `nessun file ${tipo} trovato nel sito`);
+for (const tipo of ['css', 'js', 'wasm', 'svg', 'webp', 'woff2', 'mid', 'mp4']) ok([...viste].some(([p, r]) => est(p) === tipo && r.stato === 200), `nessun file ${tipo} trovato nel sito`);
 
 // ---- collegamenti e ancore
 const ancore = (h) => new Set([...h.matchAll(/\s(?:id|name)="([^"]+)"/g)].map((m) => m[1]));

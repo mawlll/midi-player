@@ -76,9 +76,10 @@ button, summary { -webkit-tap-highlight-color: transparent; touch-action: manipu
 .blocco p { max-width: 36em; margin-top: 16px; color: var(--secondo); font-size: 18px; line-height: 29px; }
 .blocco figure img, .corpo figure img { border: 1px solid var(--filo); border-radius: 4px; }
 /* Canali, spartito e chiusura: titolo e testo su due colonne. Studio e spartito stanno vicini, sono la stessa lezione. */
-.canali .detto, .spartito .detto, .nudo .detto { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
-.canali h2, .spartito h2, .nudo h2 { grid-column: span 5; } .canali .detto > div, .spartito .detto > div, .nudo .detto > div { grid-column: 7 / -1; } .canali p, .spartito p, .nudo p { margin-top: 4px; }
-.canali figure, .spartito figure { grid-column: 1 / -1; }
+.canali .detto, .video .detto, .spartito .detto, .nudo .detto { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.canali h2, .video h2, .spartito h2, .nudo h2 { grid-column: span 5; } .canali .detto > div, .video .detto > div, .spartito .detto > div, .nudo .detto > div { grid-column: 7 / -1; } .canali p, .video p, .spartito p, .nudo p { margin-top: 4px; }
+.canali figure, .video figure, .spartito figure { grid-column: 1 / -1; }
+video { display: block; width: 100%; height: auto; border: 1px solid var(--filo); border-radius: 4px; background: #0d0d0e; } .video + .canali { margin-top: 128px; }
 .studio { margin-top: 160px; } .blocco.studio .detto { grid-column: 1 / span 4; } .blocco.studio figure { grid-column: 6 / -1; }
 .spartito { margin-top: 96px; } .blocco.spartito figure { grid-row: 1; }
 .telefono { margin-top: 144px; } .blocco.telefono figure { grid-column: 2 / span 4; grid-row: 1; } .blocco.telefono .detto { grid-column: 7 / span 5; grid-row: 1; }
@@ -130,7 +131,7 @@ button, summary { -webkit-tap-highlight-color: transparent; touch-action: manipu
   .blocchi { padding-top: 64px; padding-bottom: 72px; }
   .blocco, .blocco .detto { grid-template-columns: minmax(0, 1fr); gap: 24px; } .blocco .detto { gap: 0; }
   .blocco .detto, .blocco figure, .blocco h2, .blocco .detto > div { grid-column: 1 !important; grid-row: auto !important; } .blocco p { margin-top: 12px; }
-  .studio, .telefono, .nudo { margin-top: 88px; } .spartito { margin-top: 64px; } .blocco.telefono img { max-height: 560px; width: auto; }
+  .video + .canali, .studio, .telefono, .nudo { margin-top: 88px; } .spartito { margin-top: 64px; } .blocco.telefono img { max-height: 560px; width: auto; }
   .titolo { padding-top: 56px; padding-bottom: 40px; }
   .sezioni { padding-bottom: 24px; } .sezioni > section { grid-template-columns: minmax(0, 1fr); padding: 40px 0 48px; }
   .fondo .giro { grid-template-columns: minmax(0, 1fr); }

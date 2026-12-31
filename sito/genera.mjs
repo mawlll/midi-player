@@ -23,8 +23,8 @@ const hash = f => createHash('sha256').update(readFileSync(new URL(f, FONTI))).d
 const fonte = f => `/${f}?v=${hash(f)}`;
 
 // Larghezza e altezza di un WebP, lette dal file: così la pagina non salta mentre carica.
-function misure(nome) {
-  const f = new URL(`img/${nome}.webp`, FONTI); if (!existsSync(f)) return null;
+function misure(nome, dir = 'img') {
+  const f = new URL(`${dir}/${nome}.webp`, FONTI); if (!existsSync(f)) return null;
   const b = readFileSync(f), t = b.toString('latin1', 12, 16);
   if (t === 'VP8X') return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
   if (t === 'VP8 ') return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
@@ -41,6 +41,12 @@ function immagine(t, nome, pigra = true) {
   // nome-tel.webp: la stessa schermata tagliata sul punto che conta, perché su un telefono quella intera non si legge.
   const n = misure(`${nome}-tel`) && file(t, `${nome}-tel`), s = n && misure(n);
   return s ? `<picture><source media="(max-width: 560px)" srcset="${fonte(`img/${n}.webp`)}" width="${s[0]}" height="${s[1]}">${img}</picture>` : img;
+}
+
+// Il video parte solo se lo si chiede: prima del clic arriva la sola locandina.
+function video(t) {
+  const l = t === T.en ? 'en' : 'it', m = misure(`locandina-${l}`, 'video'); if (!m) throw new Error(`manca la locandina ${l}`);
+  return `<video controls preload="none" playsinline width="${m[0]}" height="${m[1]}" poster="${fonte(`video/locandina-${l}.webp`)}" src="${fonte(`video/dimostrazione-${l}.mp4`)}" aria-label="${e(t.immagini.video)}"></video>`;
 }
 
 // ---- novità: il CHANGELOG del progetto, una sezione per versione ----
@@ -108,7 +114,7 @@ function casa(l) {
   const t = T[l], h = t.home;
   const azione = `<a class="tasto forte" href="${PROVA}">${e(h.azione)}</a>`;
   const blocchi = h.blocchi.map(b => {
-    const foto = immagine(t, b.immagine), fine = foto ? '' : `<p class="azioni">${azione}<a href="${CODICE}">${e(t.piede.codice)}</a></p>`;
+    const foto = b.immagine === 'video' ? video(t) : immagine(t, b.immagine), fine = foto ? '' : `<p class="azioni">${azione}<a href="${CODICE}">${e(t.piede.codice)}</a></p>`;
     return `<section class="blocco ${foto ? b.immagine : 'nudo'}" aria-labelledby="${e(b.id)}"><div class="detto"><h2 id="${e(b.id)}">${e(b.titolo)}</h2><div><p>${ricco(b.testo)}</p>${fine}</div></div>${foto ? `<figure>${foto}</figure>` : ''}</section>`;
   }).join('\n');
   const ferma = immagine(t, 'cascata');
