@@ -70,7 +70,7 @@ with sync_playwright() as p:
     g.select_option('#esempi', 'prova.gbs'); att(900); vero(testo('#titolo') == 'Brano di prova' and 'di synth' in testo('#esito') and g.locator('#quale option').count() == 3, 'gbs aperto: ' + testo('#esito'))
     g.click('#play'); att(2600); va(liv() > .01, 'gbs suona'); g.screenshot(path=QUI + '/prove/foto/' + SIG + f'{nome}-gbs.png')
     g.select_option('#quale', '1'); att(700); vero(g.input_value('#quale') == '1' and testo('#play') == 'Suona', 'secondo brano del gbs'); g.select_option('#quanto', '60'); att(700); vero(testo('#fine') == '1:00' and g.input_value('#quale') == '1', 'durata scelta: ' + testo('#fine'))
-    gb = open(QUI + '/web/prova.gbs', 'rb').read(); f('rotto.gbs', gb[:60]); vero('GBS rovinato' in testo('#esito') and g.locator('#quale option').count() == 3, testo('#esito'))
+    gb = open(QUI + '/web/prova.gbs', 'rb').read(); f('rotto.gbs', gb[:60]); vero('GBS o NSF rovinato' in testo('#esito') and g.locator('#quale option').count() == 3, testo('#esito'))
     f('fermo.gbs', gb[:4] + b'\x01\x01' + gb[6:0x70] + b'\x18\xfe' * 40); vero('bloccato' in testo('#esito'), testo('#esito'))
     f('titolo.gbs', gb[:0x10] + b'<b>x</b>'.ljust(32, b'\0') + gb[0x30:]); vero(testo('#titolo') == '<b>x</b>', 'titolo del file mostrato come testo')
     # Suoni: prima sui registri, poi su un MIDI
