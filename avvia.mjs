@@ -6,10 +6,13 @@ import { appendFileSync, statSync, renameSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { accesso, diCasa } from './accesso.mjs';
+import { accesso, diCasa, segnoVia } from './accesso.mjs';
 const PORTA = +(process.env.PORTA || 8097), INDIRIZZO = process.env.INDIRIZZO || '127.0.0.1', LOG = process.env.SICUREZZA_LOG || '';
 const TETTO = +(process.env.TETTO || 240), FUORI = 30; // richieste al minuto per indirizzo; da internet, senza accesso, molte meno
+// L'indirizzo scritto da Cloudflare vale solo se davanti c'è davvero Cloudflare: chiunque altro può inventarlo.
+const CLOUDFLARE = process.env.DIETRO === 'cloudflare'; if (!['', 'cloudflare'].includes(process.env.DIETRO ?? '')) { console.error('DIETRO può valere solo cloudflare'); process.exit(1); }
 if (!['', 'si', 'no'].includes(process.env.ACCESSO ?? '')) { console.error('ACCESSO può valere solo si (di base) o no'); process.exit(1); }
 const radice = new URL('./web/', import.meta.url);
 const tipi = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', mid: 'audio/midi', vgm: 'application/octet-stream', gbs: 'application/octet-stream', nsf: 'application/octet-stream', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
@@ -36,14 +39,15 @@ let porta = null; if (process.env.ACCESSO !== 'no') try { porta = accesso({ file
 const visti = new Map();
 setInterval(() => visti.clear(), 60000).unref();
 const srv = createServer({ maxHeaderSize: 8192 }, async (q, r) => {
-  const ip = q.headers['cf-connecting-ip'] || q.socket.remoteAddress, v = visti.get(ip) ?? { n: 0, sonde: 0, fuori: 0 }; v.n++;
+  const cf = CLOUDFLARE && q.headers['cf-connecting-ip'], ip = cf && isIP(cf) ? cf : q.socket.remoteAddress || '', v = visti.get(ip) ?? { n: 0, sonde: 0, fuori: 0 }; v.n++;
   if (visti.size < 20000) visti.set(ip, v);
   const no = (c, t, extra) => r.writeHead(c, { ...h, 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8', ...extra }).end(q.method === 'HEAD' ? undefined : t);
   if (v.n > TETTO) { if (v.n === TETTO + 1) segna(ip, 'troppe_richieste', q); return no(429, 'troppe richieste', { 'Retry-After': '60' }); }
   if (porta) {
-    if (q.url !== '/robots.txt' && !porta.dentro(q) && !diCasa(q) && ++v.fuori > FUORI) { if (v.fuori === FUORI + 1) segna(ip, 'troppe_richieste', q); return no(429, 'troppe richieste', { 'Retry-After': '60' }); }
+    if (!porta.libero(q) && !porta.dentro(q) && !diCasa(q) && ++v.fuori > FUORI) { if (v.fuori === FUORI + 1) segna(ip, 'troppe_richieste', q); return porta.troppe(q, r); }
     try { if (await porta.guardia(q, r, ip)) return; } catch (x) { console.error('accesso:', x.code || x.name); return r.headersSent ? r.destroy() : no(500, 'errore'); }
   }
+  else if (/(^|; )midi_player_accesso=/.test(q.headers.cookie || '')) r.setHeader('Set-Cookie', segnoVia); // prima c'era la password, adesso no
   if (q.method !== 'GET' && q.method !== 'HEAD') { if (v.sonde++ < 5) segna(ip, 'metodo', q); return no(405, 'metodo non ammesso', { Allow: 'GET, HEAD' }); }
   const nome = q.url.split('?')[0].slice(1) || 'index.html';
   if (nome === 'favicon.ico') return no(302, '', { Location: '/icona.svg' });

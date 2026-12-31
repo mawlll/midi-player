@@ -33,14 +33,15 @@ docker compose up -d --build
 ## Password and going online
 
 - **First start.** `admin` and `changeme` only work from the computer running the program or its home network, and only to choose the real password. From the internet the program stays closed until you do. On a remote server, reach it through an SSH tunnel: `ssh -L 8097:127.0.0.1:8097 server`.
-- **Choose the password before you put the program online.** Reverse proxies are recognised by the headers they add; one that adds none and rewrites the host name looks like a visit from home.
-- **Afterwards** you stay signed in for 30 days on each device. *Change password* and *Sign out* are in the Settings. Ten wrong attempts block an address for 30 minutes. Behind a proxy other than Cloudflare all visitors share one address, and so the block.
+- **At home** type the address in numbers, such as `http://192.168.1.20:8097`; machine names are refused until the password is chosen. The program listens only on its own computer unless you set `INDIRIZZO=0.0.0.0`, or change the port line in `docker-compose.yml`.
+- **Choose the password before you put the program online.** Until then, visits from the internet are recognised by the headers that proxies add. Through a tunnel or proxy that adds none, anyone could sign in with `changeme`.
+- **Afterwards** you stay signed in for 30 days on each device. *Change password* and *Sign out* are in the Settings. Ten wrong attempts block an address for 30 minutes. Behind a Cloudflare tunnel set `DIETRO=cloudflare`, so that each visitor is counted separately. Behind any other proxy all visitors share one address, and so the block.
 - **Forgotten password.** Delete `dati/accesso.json` and restart; with Docker, `docker compose down -v` and start again. The file holds a scrypt hash, never the password.
 - **No password.** Start with `ACCESSO=no`, if something else already protects the program.
 
 Outside your own computer the program must be served over HTTPS, or the browser will not start the audio.
 
-The `web` folder is also a plain static site that any web server can host, without a password. With `<html data-demo="address of your install page">` in `index.html` it becomes a public demo: included songs only, no files and no MIDI devices.
+The `web` folder is also a plain static site that any web server can host, without a password. With `<html data-demo="address of your install page">` in `index.html` it becomes a public demo: included songs only, no files and no MIDI devices. After any change in `web`, run `node prove/versione.mjs`, or returning visitors keep the version they had.
 
 ## What it opens
 
@@ -65,6 +66,7 @@ Acoustic instruments cannot be used: the program does not listen through the mic
 - **Progress**: accuracy per song and the bars where you go wrong. One button repeats the hard bars, each until you play it twice without mistakes. Kept in your browser.
 - **Metronome** and a one-bar count-in.
 - **Note names and suggested fingers** on the falling notes. The fingers are calculated, not written by a teacher.
+- **Game**: pick a track, the song plays on without waiting and every note you hit is graded by how close it is: perfect, great, good or fair. Points, streaks, average delay and your best result for each track.
 - **Record** what you play and save it as a MIDI file.
 
 ## Views

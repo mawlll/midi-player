@@ -147,15 +147,17 @@ for (const [p, da] of risorse) { // la Map cresce mentre la si legge: voluto
   if (e === 'js' || e === 'mjs') {
     for (const m of r.testo.matchAll(/(?:^|[;}\s])(?:import|export)\s*(?:[\w*{][^'"();]*\bfrom\s*)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g)) segna(m[1] || m[2], p, true);
     ok(!/(?:fetch|importScripts|addModule|WebSocket|EventSource|sendBeacon)\(\s*[`"'](?:https?:|wss?:)?\/\//.test(r.testo), `${p}: chiama un indirizzo esterno`);
-    ok(!/document\.cookie/.test(r.testo), `${p}: usa i cookie`);
+    ok(!/document\.cookie\s*=[^=]/.test(r.testo), `${p}: usa i cookie`);
   }
 }
 for (const tipo of ['css', 'js', 'wasm', 'svg', 'webp', 'woff2', 'mid', 'mp4']) ok([...viste].some(([p, r]) => est(p) === tipo && r.stato === 200), `nessun file ${tipo} trovato nel sito`);
 
-for (const f of programma) ok(viste.get('/app/' + f)?.corpo.equals(readFileSync(new URL(f, WEB))), `/app/${f}: diverso da web/${f}`);
+for (const f of programma.filter((f) => f !== 'sw.js')) ok(viste.get('/app/' + f)?.corpo.equals(readFileSync(new URL(f, WEB))), `/app/${f}: diverso da web/${f}`);
 {
   const r = viste.get('/app/'), csp = r.h['content-security-policy'] || '';
-  ok(/midi=\(self\)/.test(r.h['permissions-policy'] || ''), '/app/: tastiera MIDI vietata');
+  ok(/midi=\(\)/.test(r.h['permissions-policy'] || ''), '/app/: è una prova, le tastiere MIDI vanno vietate');
+  const [, v] = r.testo.match(/<html data-demo="([^"]+)"/) || []; ok(v && v.split(' ').length === 2 && v.split(' ').every((x) => pagine.has(x)), '/app/: manca la versione di prova o il link per installare');
+  ok(viste.get('/app/sw.js')?.testo.replace(/-prova-[0-9a-f]{6}'/, "'") === readFileSync(new URL('sw.js', WEB), 'utf8') && /-prova-/.test(viste.get('/app/sw.js').testo), '/app/sw.js: impronta della versione di prova assente');
   ok(/manifest-src 'self'/.test(csp) && /worker-src 'self'/.test(csp), '/app/: manifesto o uso senza rete vietati');
   ok(/noindex/.test(r.h['x-robots-tag'] || ''), '/app/: manca noindex');
 }

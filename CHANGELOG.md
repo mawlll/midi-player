@@ -3,8 +3,10 @@
 ## 1.2.0
 
 - User and password. The first start uses `admin` and `changeme`, only from the computer running the program or its home network, and asks for a new password at once. `ACCESSO=no` turns it off.
+- Game mode: play one track in time with the song and score points, with four grades and three difficulty levels.
 - Change password and sign out, in the Settings.
 - Demo mode for a public copy: included songs only, no files and no MIDI devices.
+- Behind a Cloudflare tunnel set `DIETRO=cloudflare`: the visitor address it sends is no longer trusted by default.
 - With Docker the password is kept in the `dati` volume.
 
 ## 1.1.0

@@ -7,7 +7,7 @@ const it = {
   home: {
     h1: 'Le note cadono sui tasti, canale per canale',
     sotto: 'Apri un MIDI o la musica di una vecchia console, guarda quali tasti si abbassano e suona la tua parte. Il brano aspetta che tu prenda la nota giusta.',
-    azione: 'Apri il programma',
+    azione: 'Provalo nel browser',
     seconda: 'Installalo sul computer',
     suona: 'Suona',
     ferma: 'Ferma',
@@ -18,6 +18,7 @@ const it = {
       { id: 'video', titolo: 'Guardalo mentre suona', testo: 'Le note che scendono, le onde dei canali, lo spartito e il brano che aspetta il tasto giusto. Immagini e suono vengono dal programma.', immagine: 'video' },
       { id: 'canali', titolo: 'Quattro canali, uno alla volta', testo: 'Un Game Boy ha due onde quadre, un’onda disegnata e un rumore. La vista Canali mostra la forma d’onda, il volume e la nota di ciascuno mentre suona. Puoi mettere muti gli altri e ascoltare solo il basso.', immagine: 'canali' },
       { id: 'studio', titolo: 'Il brano aspetta la tua nota', testo: 'Scegli la mano destra o la sinistra: il programma suona l’altra e si ferma finché non premi il tasto giusto. Poi ti dice in quali battute sbagli e te le fa ripetere finché non ne escono due di fila pulite.', immagine: 'studio' },
+      { id: 'gioco', titolo: 'Gioca a tempo', testo: 'Scegli una traccia: il programma suona le altre senza aspettarti e misura di quanto anticipi o ritardi ogni nota. Quattro voti, da Sufficiente a Perfetto, punti, serie di note prese e il tuo primato per ogni traccia.', immagine: 'gioco' },
       { id: 'spartito', titolo: 'Lo stesso brano sul pentagramma', testo: 'Dai file MIDI ricava un doppio pentagramma che scorre insieme alla musica. I ritmi sono arrotondati: serve a orientarsi, non sostituisce un’edizione stampata.', immagine: 'spartito' },
       { id: 'telefono', titolo: 'Sul telefono, con una o due ottave', testo: 'Mostra solo una o due ottave e i tasti diventano larghi abbastanza per le dita. Aggiunta alla schermata iniziale, la pagina funziona anche senza rete dopo la prima visita.', immagine: 'telefono' },
       { id: 'libero', titolo: 'Gratis, con il codice aperto', testo: 'Non serve un account. I file che apri restano nel tuo browser. Il codice è pubblico con licenza GPL-3.0 e il programma gira anche sul tuo computer, senza internet.' },
@@ -41,6 +42,11 @@ const it = {
           ['Metronomo', 'Con una battuta a vuoto prima di partire, se la vuoi.'],
           ['Scritte sulle note', 'Il nome della nota, il dito suggerito o tutti e due. Le dita sono calcolate, non le ha scelte un insegnante.'],
         ], immagine: 'studio' },
+        { titolo: 'Giocare', testo: ['Il brano va avanti e tu suoni la tua traccia. Se ce n’è più di una, la scegli prima di iniziare; dai file MIDI puoi prendere anche una sola mano.'], elenco: [
+          ['Voti', 'A difficoltà normale: Perfetto entro 45 millesimi di secondo dalla nota, Ottimo entro 90, Buono entro 140, Sufficiente entro 200. Facile allarga questi margini, Difficile li stringe.'],
+          ['Punti', '100, 80, 60 e 40. La precisione conta anche le note mancate e i tasti sbagliati.'],
+          ['Alla fine', 'Quante note hai preso, la serie migliore e se in media suoni in anticipo o in ritardo. Il primato resta nel tuo browser.'],
+        ], immagine: 'gioco' },
         { titolo: 'Con che cosa si suona', testo: ['Il programma non ascolta dal microfono: un pianoforte acustico non si può usare.'], elenco: [
           ['Tastiere MIDI e pianoforti digitali', 'Via USB, o Bluetooth se il sistema li abbina. Il pedale di risonanza funziona. Serve Chrome, Edge o Firefox: Safari non gestisce le tastiere MIDI.'],
           ['Tasti del computer', 'Due ottave già pronte. Dalle Impostazioni puoi assegnare qualsiasi tasto a qualsiasi nota.'],
@@ -76,10 +82,10 @@ const it = {
       ],
     },
     {
-      slug: 'installazione', menu: 'Installazione', titolo: 'Installarlo sul computer', sotto: 'Serve Node.js oppure Docker. Per provarlo e basta, è già aperto nel browser',
+      slug: 'installazione', menu: 'Installazione', titolo: 'Installarlo sul computer', sotto: 'Serve Node.js oppure Docker. La prova nel browser ha solo i brani inclusi: per aprire i tuoi file e collegare una tastiera va installato',
       sezioni: [
         { titolo: 'Che cosa serve', testo: ['Node.js 20 o più recente, su Windows, macOS o Linux. Le prove automatiche girano con le versioni 22 e 24. Non c’è altro da installare e niente da compilare.', 'I comandi usano Git per scaricare il codice. Senza Git, scarica lo ZIP dalla pagina del progetto su GitHub, aprilo ed esegui i comandi nella sua cartella.'] },
-        { titolo: 'Windows, macOS e Linux', testo: ['Il primo riquadro scarica e avvia il programma: lascia aperta la finestra e vai a http://127.0.0.1:8097.', 'Il secondo è facoltativo e aggiunge un’icona. Apri un altro terminale nella cartella midi-player, oppure chiudi il programma con Ctrl-C, ed esegui il comando. Da lì in poi basta l’icona: accende lei il programma, senza lanciare prima node avvia.mjs.', 'L’icona apre una finestra sua se trova Edge, Chrome, Brave o Chromium; altrimenti usa il browser predefinito. Lascia la cartella midi-player dov’è: l’icona punta lì.'], codice: [
+        { titolo: 'Windows, macOS e Linux', testo: ['Il primo riquadro scarica e avvia il programma: lascia aperta la finestra e vai a http://127.0.0.1:8097.', 'La prima volta entra con utente admin e password changeme: ti fa subito scegliere la tua password.', 'Il secondo è facoltativo e aggiunge un’icona. Apri un altro terminale nella cartella midi-player, oppure chiudi il programma con Ctrl-C, ed esegui il comando. Da lì in poi basta l’icona: accende lei il programma, senza lanciare prima node avvia.mjs.', 'L’icona apre una finestra sua se trova Edge, Chrome, Brave o Chromium; altrimenti usa il browser predefinito. Lascia la cartella midi-player dov’è: l’icona punta lì.'], codice: [
           { sistema: 'Scarica e avvia', comando: 'git clone https://github.com/mawlll/midi-player.git\ncd midi-player\nnode avvia.mjs' },
           { sistema: 'Aggiungi l’icona, dalla cartella midi-player', comando: 'node installa.mjs' },
         ], elenco: [
@@ -87,7 +93,7 @@ const it = {
           ['Icona su macOS', 'Nella cartella Applicazioni del tuo utente, ~/Applications'],
           ['Icona su Linux', 'Nel menu delle applicazioni'],
         ] },
-        { titolo: 'Docker', testo: ['Su processori x86-64 o ARM64. Il programma risponde a http://127.0.0.1:8097, solo da quel computer, e riparte da solo insieme a Docker.'], codice: [
+        { titolo: 'Docker', testo: ['Su processori x86-64 o ARM64. Il programma risponde a http://127.0.0.1:8097, solo da quel computer, e riparte da solo insieme a Docker. Anche qui il primo accesso è con admin e changeme.'], codice: [
           { sistema: 'Avvia', comando: 'git clone https://github.com/mawlll/midi-player.git\ncd midi-player\ndocker compose up -d --build' },
         ] },
         { titolo: 'Dopo l’installazione', testo: [], parti: [
@@ -100,11 +106,14 @@ const it = {
             { sistema: 'Con Node.js', comando: 'git pull\nnode avvia.mjs' },
             { sistema: 'Con Docker', comando: 'git pull\ndocker compose up -d --build' },
           ] },
+          { titolo: 'Password dimenticata', testo: ['Cancella accesso.json dalla cartella dati e riavvia: tornano admin e changeme. Con Docker esegui il comando.'], codice: [
+            { sistema: 'Docker', comando: 'docker compose down -v\ndocker compose up -d' },
+          ] },
           { titolo: 'Togliere', testo: ['Esegui il comando nella cartella midi-player, poi cancella la cartella.', 'Se usavi l’icona, con la cartella se ne vanno anche i progressi salvati nella sua finestra. Se usavi il browser, cancella i dati del sito 127.0.0.1 dalle sue impostazioni.'], codice: [
             { sistema: 'Togli l’icona', comando: 'node installa.mjs --togli' },
-            { sistema: 'Togli il container e la sua immagine', comando: 'docker compose down --rmi all' },
+            { sistema: 'Togli il container, la sua immagine e la password', comando: 'docker compose down -v --rmi all' },
           ] },
-          { titolo: 'Metterlo su un tuo server', testo: ['La cartella web è un sito statico: va bene qualsiasi server web. Fuori dal tuo computer serve HTTPS, altrimenti il browser non avvia l’audio.'] },
+          { titolo: 'Metterlo su un tuo server', testo: ['Scegli la password prima di metterlo in rete. Con un tunnel Cloudflare imposta DIETRO=cloudflare, così chi sbaglia password viene bloccato da solo e non insieme agli altri.', 'Per una copia pubblica senza password, la cartella web è un sito statico: va bene qualsiasi server web.', 'Fuori dal tuo computer serve HTTPS, altrimenti il browser non avvia l’audio.'] },
         ] },
       ],
     },
@@ -126,10 +135,10 @@ const it = {
       sezioni: [
         { titolo: 'I tuoi brani', testo: ['I file che apri vengono letti ed eseguiti dentro il browser. Non vengono inviati: il server del programma accetta solo richieste di lettura e non ha un posto dove riceverli.', 'Vale anche per quello che registri e per i WAV: escono dal browser solo quando li salvi.'] },
         { titolo: 'Che cosa resta nel tuo browser', testo: ['Si cancella tutto dai dati dei siti, nelle impostazioni del browser.'], elenco: [
-          ['Nel programma', 'La lingua, i tasti del computer che hai scelto e i progressi degli ultimi 100 brani. Per riconoscere un brano si salva un codice ricavato dal file, non il file né il suo nome. C’è anche una copia della pagina, per usarla senza rete.'],
+          ['Nel programma', 'La lingua, i tasti del computer che hai scelto, i progressi degli ultimi 100 brani e i primati del gioco. Per riconoscere un brano si salva un codice ricavato dal file, non il file né il suo nome. C’è anche una copia della pagina, per usarla senza rete.'],
           ['In questo sito', 'La scelta fra tema chiaro e scuro.'],
         ] },
-        { titolo: 'Cookie e statistiche', testo: ['Il sito e il programma non impostano cookie, non hanno statistiche di visita e non caricano niente da altri domini.'] },
+        { titolo: 'Cookie e statistiche', testo: ['Il sito e la prova nel browser non impostano cookie. Il programma installato ne usa due, solo per ricordare che sei entrato con la password. Niente statistiche di visita e niente caricato da altri domini.'] },
         { titolo: 'Che cosa vedono i server', testo: ['Per mandarti una pagina, il server riceve per forza il tuo indirizzo IP e l’indirizzo richiesto.'], elenco: [
           ['Questo sito e il programma', 'Sono pagine ferme sullo stesso server, che non annota le visite. Delle richieste non riuscite, come una pagina che non esiste, scrive ora e indirizzo richiesto, senza il tuo IP.'],
           ['Cloudflare', 'Sta davanti al server: ogni richiesta passa dai suoi server, che vedono IP e pagina e li trattano secondo le proprie regole.'],
@@ -151,6 +160,7 @@ const it = {
     canali: 'Vista Canali: per ogni canale la forma d’onda, il volume e la nota che suona',
     spartito: 'Vista Spartito: battute del brano di prova su un doppio pentagramma, con le note che suonano in rosso',
     studio: 'Studio di un brano: l’avviso dice quale nota suonare e il tasto è segnato in giallo',
+    gioco: 'Fine di una partita: punti, precisione e quante note hanno preso ogni voto',
     telefono: 'Il programma su uno schermo da telefono, con pochi tasti larghi',
   },
   persa: { titolo: 'Questa pagina non esiste', torna: 'Torna alla pagina iniziale' },
@@ -163,7 +173,7 @@ const en = {
   home: {
     h1: 'Notes fall on the keys, channel by channel',
     sotto: 'Open a MIDI file or the music of an old console, see which keys go down and play your part. The song waits until you hit the right note.',
-    azione: 'Open the player',
+    azione: 'Try it in the browser',
     seconda: 'Install it on your computer',
     suona: 'Play',
     ferma: 'Stop',
@@ -174,6 +184,7 @@ const en = {
       { id: 'video', titolo: 'Watch it play', testo: 'Falling notes, channel waveforms, the staff, and the song waiting for the right key. Picture and sound come from the program.', immagine: 'video' },
       { id: 'canali', titolo: 'Four channels, one at a time', testo: 'A Game Boy has two square waves, one drawn wave and one noise. The Channels view shows the waveform, volume and note of each as it plays. You can mute the others and listen to the bass alone.', immagine: 'canali' },
       { id: 'studio', titolo: 'The song waits for your note', testo: 'Choose the right or the left hand: the program plays the other and stops until you press the right key. Then it tells you which bars you get wrong and repeats them until you play each one cleanly twice in a row.', immagine: 'studio' },
+      { id: 'gioco', titolo: 'Play in time', testo: 'Pick a track: the program plays the others without waiting and measures how early or late you hit each note. Four grades, from Fair to Perfect, points, streaks and your record for each track.', immagine: 'gioco' },
       { id: 'spartito', titolo: 'The same song on a staff', testo: 'From a MIDI file it works out a grand staff that scrolls with the music. Rhythms are rounded: it helps you find your place, it does not replace a printed edition.', immagine: 'spartito' },
       { id: 'telefono', titolo: 'On a phone, one or two octaves', testo: 'Show only one or two octaves and the keys get wide enough for your fingers. Once added to the home screen, the page also works offline after the first visit.', immagine: 'telefono' },
       { id: 'libero', titolo: 'Free, with open source code', testo: 'No account needed. The files you open stay in your browser. The code is public under the GPL-3.0 license, and the program also runs on your own computer, without internet.' },
@@ -197,6 +208,11 @@ const en = {
           ['Metronome', 'With a one-bar count-in, if you want it.'],
           ['Labels on the notes', 'The note name, the suggested finger, or both. The fingers are calculated, not chosen by a teacher.'],
         ], immagine: 'studio' },
+        { titolo: 'Playing the game', testo: ['The song goes on and you play your track. If there is more than one, you choose it before starting; with MIDI files you can also take one hand.'], elenco: [
+          ['Grades', 'On normal difficulty: Perfect within 45 milliseconds of the note, Great within 90, Good within 140, Fair within 200. Easy widens these margins, Hard narrows them.'],
+          ['Points', '100, 80, 60 and 40. Accuracy also counts missed notes and wrong keys.'],
+          ['At the end', 'How many notes you hit, your best streak, and whether you play early or late on average. Your record stays in your browser.'],
+        ], immagine: 'gioco' },
         { titolo: 'What you play it with', testo: ['The program does not listen through the microphone, so an acoustic piano cannot be used.'], elenco: [
           ['MIDI keyboards and digital pianos', 'Over USB, or Bluetooth if your system pairs them. The sustain pedal works. You need Chrome, Edge or Firefox: Safari does not support MIDI keyboards.'],
           ['Computer keys', 'Two octaves from the start. In the Settings you can bind any key to any note.'],
@@ -232,10 +248,10 @@ const en = {
       ],
     },
     {
-      slug: 'install', menu: 'Install', titolo: 'Install it on your computer', sotto: 'You need Node.js or Docker. Just to try it, it is already open in the browser',
+      slug: 'install', menu: 'Install', titolo: 'Install it on your computer', sotto: 'You need Node.js or Docker. The trial in the browser has the included songs only: to open your own files and connect a keyboard, install it',
       sezioni: [
         { titolo: 'What you need', testo: ['Node.js 20 or newer, on Windows, macOS or Linux. The automatic tests run on versions 22 and 24. There is nothing else to install and nothing to compile.', 'The commands use Git to download the code. Without Git, download the ZIP from the project page on GitHub, unpack it and run the commands in its folder.'] },
-        { titolo: 'Windows, macOS and Linux', testo: ['The first box downloads and starts the program: leave the window open and go to http://127.0.0.1:8097.', 'The second one is optional and adds an icon. Open another terminal in the midi-player folder, or close the program with Ctrl-C, and run the command. From then on the icon is enough: it starts the program by itself, with no need to run node avvia.mjs first.', 'The icon opens its own window if it finds Edge, Chrome, Brave or Chromium; otherwise it uses your default browser. Leave the midi-player folder where it is: the icon points there.'], codice: [
+        { titolo: 'Windows, macOS and Linux', testo: ['The first box downloads and starts the program: leave the window open and go to http://127.0.0.1:8097.', 'The first time, sign in with user admin and password changeme: you choose your own password right away.', 'The second one is optional and adds an icon. Open another terminal in the midi-player folder, or close the program with Ctrl-C, and run the command. From then on the icon is enough: it starts the program by itself, with no need to run node avvia.mjs first.', 'The icon opens its own window if it finds Edge, Chrome, Brave or Chromium; otherwise it uses your default browser. Leave the midi-player folder where it is: the icon points there.'], codice: [
           { sistema: 'Download and start', comando: 'git clone https://github.com/mawlll/midi-player.git\ncd midi-player\nnode avvia.mjs' },
           { sistema: 'Add the icon, from the midi-player folder', comando: 'node installa.mjs' },
         ], elenco: [
@@ -243,7 +259,7 @@ const en = {
           ['Icon on macOS', 'In your own Applications folder, ~/Applications'],
           ['Icon on Linux', 'In the applications menu'],
         ] },
-        { titolo: 'Docker', testo: ['On x86-64 or ARM64 processors. The program answers at http://127.0.0.1:8097, from that computer only, and restarts together with Docker.'], codice: [
+        { titolo: 'Docker', testo: ['On x86-64 or ARM64 processors. The program answers at http://127.0.0.1:8097, from that computer only, and restarts together with Docker. Here too, the first sign-in is admin and changeme.'], codice: [
           { sistema: 'Start', comando: 'git clone https://github.com/mawlll/midi-player.git\ncd midi-player\ndocker compose up -d --build' },
         ] },
         { titolo: 'After installing', testo: [], parti: [
@@ -256,11 +272,14 @@ const en = {
             { sistema: 'With Node.js', comando: 'git pull\nnode avvia.mjs' },
             { sistema: 'With Docker', comando: 'git pull\ndocker compose up -d --build' },
           ] },
+          { titolo: 'Forgotten password', testo: ['Delete accesso.json from the dati folder and restart: admin and changeme work again. With Docker, run the command.'], codice: [
+            { sistema: 'Docker', comando: 'docker compose down -v\ndocker compose up -d' },
+          ] },
           { titolo: 'Removing', testo: ['Run the command in the midi-player folder, then delete the folder.', 'If you used the icon, the progress saved in its window goes with the folder. If you used the browser, clear the data of the site 127.0.0.1 in its settings.'], codice: [
             { sistema: 'Remove the icon', comando: 'node installa.mjs --togli' },
-            { sistema: 'Remove the container and its image', comando: 'docker compose down --rmi all' },
+            { sistema: 'Remove the container, its image and the password', comando: 'docker compose down -v --rmi all' },
           ] },
-          { titolo: 'Hosting it on your own server', testo: ['The web folder is a static site, so any web server will do. Outside your own computer it needs HTTPS, or the browser will not start the audio.'] },
+          { titolo: 'Hosting it on your own server', testo: ['Choose the password before putting it online. With a Cloudflare tunnel set DIETRO=cloudflare, so that whoever gets the password wrong is blocked alone and not together with everyone else.', 'For a public copy without a password, the web folder is a static site: any web server will do.', 'Outside your own computer it needs HTTPS, or the browser will not start the audio.'] },
         ] },
       ],
     },
@@ -282,10 +301,10 @@ const en = {
       sezioni: [
         { titolo: 'Your songs', testo: ['The files you open are read and played inside the browser. They are not sent anywhere: the program’s server accepts read requests only and has nowhere to receive them.', 'The same goes for your recordings and WAV files: they leave the browser only when you save them.'] },
         { titolo: 'What stays in your browser', testo: ['You can delete all of it from the site data in your browser settings.'], elenco: [
-          ['In the program', 'The language, the computer keys you chose and your progress on the last 100 songs. To recognise a song it stores a code worked out from the file, not the file or its name. There is also a copy of the page, for offline use.'],
+          ['In the program', 'The language, the computer keys you chose your progress on the last 100 songs and your game records. To recognise a song it stores a code worked out from the file, not the file or its name. There is also a copy of the page, for offline use.'],
           ['On this site', 'Your choice of light or dark theme.'],
         ] },
-        { titolo: 'Cookies and analytics', testo: ['The site and the program set no cookies, have no visitor analytics and load nothing from other domains.'] },
+        { titolo: 'Cookies and analytics', testo: ['The site and the trial in the browser set no cookies. The installed program uses two, only to remember that you signed in with the password. No visitor analytics and nothing loaded from other domains.'] },
         { titolo: 'What the servers see', testo: ['To send you a page, a server has to receive your IP address and the address requested.'], elenco: [
           ['This site and the program', 'They are static pages on the same server, which does not log visits. For requests that fail, such as a page that does not exist, it writes down the time and the address requested, without your IP.'],
           ['Cloudflare', 'It sits in front of the server: every request passes through its servers, which see the IP and the page and handle them under its own rules.'],
@@ -307,6 +326,7 @@ const en = {
     canali: 'Channels view: the waveform, volume and current note of each channel',
     spartito: 'Score view: bars of the sample song on a grand staff, with the notes being played in red',
     studio: 'Practising a song: a message names the note to play and its key is marked in yellow',
+    gioco: 'End of a game: points, accuracy and how many notes got each grade',
     telefono: 'The program on a phone screen, with a few wide keys',
   },
   persa: { titolo: 'This page does not exist', torna: 'Back to the home page' },

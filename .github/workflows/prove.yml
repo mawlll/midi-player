@@ -34,9 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
-      - run: ACCESSO=no docker compose up -d --build && sleep 4 && node prove/server.mjs
+      - run: ACCESSO=no DIETRO=cloudflare docker compose up -d --build && sleep 4 && node prove/server.mjs
       - name: Con utente e password, dal primo avvio
-        run: docker compose up -d && sleep 4 && node prove/accesso.mjs http://127.0.0.1:8097 && docker compose restart && sleep 4 && node prove/accesso.mjs http://127.0.0.1:8097 riavviato
+        run: DIETRO=cloudflare docker compose up -d && sleep 4 && node prove/accesso.mjs http://127.0.0.1:8097 && docker compose restart && sleep 4 && node prove/accesso.mjs http://127.0.0.1:8097 riavviato
       - if: failure()
         run: docker compose logs --tail 40
   browser:

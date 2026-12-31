@@ -6,7 +6,8 @@ services:
     # Solo questo computer. Altra porta: PORTA=9000 docker compose up -d
     ports: ["127.0.0.1:${PORTA:-8097}:8097"]
     # ACCESSO=no toglie utente e password. L'impronta della password sta nel volume.
-    environment: { ACCESSO: "${ACCESSO:-si}" }
+    # DIETRO=cloudflare solo se ci si arriva da un tunnel Cloudflare: allora i blocchi valgono per ogni visitatore.
+    environment: { ACCESSO: "${ACCESSO:-si}", DIETRO: "${DIETRO:-}" }
     volumes: ["dati:/dati"]
     read_only: true
     cap_drop: [ALL]

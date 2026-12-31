@@ -1,18 +1,22 @@
 <!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html data-demo="/installazione /en/install" lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000"><title>MIDI Player</title><link rel="stylesheet" href="stile.css"><link rel="icon" href="icona.svg"><link rel="manifest" href="manifesto.webmanifest"><link rel="apple-touch-icon" href="icona-192.png"></head>
 <body>
 <header><h1 id="titolo">MIDI Player</h1>
 <div class="apri"><label class="bot" for="file">Apri<span class="lungo">&nbsp;<span>MIDI, VGM, GBS o NSF</span></span></label><input type="file" id="file" accept=".mid,.midi,.vgm,.vgz,.gbs,.nsf">
+<a id="installa" class="bot" hidden>Installa</a>
 <select id="esempi" aria-label="Brani di prova"><option value="">Brani di prova</option><option value="prova.mid">Quattro canali (MIDI)</option><option value="prova.vgm">Registri Game Boy (VGM)</option><option value="prova.gbs">Programma Game Boy (GBS)</option><option value="prova-nes.vgm">Registri NES (VGM)</option><option value="prova-sms.vgm">Registri Master System (VGM)</option><option value="prova-md.vgm">Registri Mega Drive (VGM)</option><option value="prova.nsf">Programma NES (NSF)</option></select></div></header>
 <p id="esito" role="status">Carico il motore.</p>
 <div id="raccolta" class="riga" hidden><label>Brano <select id="quale"></select></label><label>Durata <select id="quanto"><option value="60">1 min</option><option value="120">2 min</option><option value="180" selected>3 min</option><option value="300">5 min</option><option value="600">10 min</option></select></label></div>
 <div id="canali"></div>
-<div id="scena"><canvas id="rullo" aria-label="Note che scendono sulla tastiera; i tasti si possono suonare"></canvas><p id="avviso" hidden></p><div id="sposta" hidden><button id="giu">Ottava giù</button><button id="su">Ottava su</button></div><p id="posa" hidden>Lascia qui il file</p></div>
+<div id="scena"><canvas id="rullo" aria-label="Note che scendono sulla tastiera; i tasti si possono suonare"></canvas><p id="avviso" hidden></p><p id="giocoConto" hidden></p>
+<div id="giocoScelta" role="dialog" aria-labelledby="giocoTitolo" hidden><h2 id="giocoTitolo" tabindex="-1">Gioca</h2><div id="giocoEsito" hidden><p id="giocoPunti"></p><dl id="giocoVoci"></dl><p id="giocoNota"></p></div>
+<p id="giocoAiuto">Il brano non ti aspetta: premi ogni nota quando tocca la tastiera.</p><label>La tua traccia <select id="giocoTraccia"></select></label><label>Difficoltà <select id="giocoLivello"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select></label>
+<label class="spunta"><input type="checkbox" id="giocoGuida"> Fai sentire anche la mia traccia</label><label class="spunta"><input type="checkbox" id="giocoOttave"> Accetta la nota giusta in qualsiasi ottava</label><p id="giocoTasti" hidden></p><div class="riga"><button id="giocoVia" class="forte">Inizia</button><button id="giocoChiudi">Chiudi</button></div></div><div id="sposta" hidden><button id="giu">Ottava giù</button><button id="su">Ottava su</button></div><p id="posa" hidden>Lascia qui il file</p></div>
 <footer>
 <div class="riga"><button id="play" class="forte" autocomplete="off" disabled>Suona</button><button id="capo" disabled>Da capo</button>
 <span id="tempo">0:00</span><input type="range" id="barra" min="0" max="1" step="0.01" value="0" aria-label="Posizione nel brano" disabled><span id="fine">0:00</span>
-<button id="ripeti" aria-pressed="false" disabled>Ripeti da qui</button><button id="registra" aria-pressed="false">Registra</button>
+<button id="ripeti" aria-pressed="false" disabled>Ripeti da qui</button><button id="gioca" aria-pressed="false" autocomplete="off" disabled>Gioca</button><button id="registra" aria-pressed="false">Registra</button>
 <label>Volume <input type="range" id="volume" min="0" max="1" step="0.01" value="0.8"></label></div>
 <p id="nastro" class="riga" hidden><span id="nastroTesto"></span> <button id="nastroSalva">Salva</button> <button id="nastroApri">Riascolta</button></p>
 <div class="riga"><label>Vista <select id="modo"><option value="0">Cascata</option><option value="1">Canali</option><option value="2">Spartito</option></select></label><label id="quiMani">Mani <select id="mani"><option value="0">Non divise</option><option value="1">Suono destra</option><option value="2">Suono sinistra</option></select></label><label>Suoni <select id="suoni"></select></label><label>Tasti <select id="vista"><option value="0">Tutti</option><option value="1">1 ottava</option><option value="2">2 ottave</option><option value="3">3 ottave</option></select></label><label>Velocità <select id="velocita"><option>25</option><option>50</option><option>75</option><option selected>100</option><option>125</option><option>150</option></select></label>
@@ -21,11 +25,14 @@
 <div class="riga"><label class="spunta"><input type="checkbox" id="metro"> Metronomo</label><label class="spunta"><input type="checkbox" id="conto"> Una battuta a vuoto prima di partire</label></div>
 <div class="riga"><label>Scritte <select id="scritte"><option value="0">Nessuna</option><option value="1">Nomi delle note</option><option value="2">Dita suggerite</option><option value="3">Nomi e dita</option></select></label><label id="quiSoglia">Dividi le mani a <select id="soglia"></select></label><label>Lingua <select id="lingua"><option value="it">Italiano</option><option value="en">English</option></select></label><button id="wav">Salva in WAV</button></div>
 <div class="riga"><span id="conti"></span><button id="allena" aria-pressed="false">Ripeti le battute difficili</button><button id="azzera">Azzera i progressi</button></div>
+<div id="conAccesso" class="riga" hidden><button id="password">Cambia password</button><button id="esci">Esci</button></div>
 <label class="spunta"><input type="checkbox" id="ottava"> Accetta la nota giusta in qualsiasi ottava</label>
 <label>Ottava dei tasti del computer <select id="base"><option value="36">2</option><option value="48">3</option><option value="60" selected>4</option><option value="72">5</option></select></label>
 <div class="riga"><button id="lega" aria-pressed="false">Scegli i tasti del computer</button><button id="slega">Rimetti quelli di partenza</button></div>
 <label id="quanti">Numero di canali <select id="numero"></select></label>
 <div id="parti"></div>
-<p class="aiuto">Tasti del computer di partenza: da Z a M un'ottava, da Q a P la successiva; le file sopra sono i tasti neri. Tastiere e pianoforti digitali si collegano via USB, o Bluetooth se il sistema li vede; pedale compreso. Sul telefono si suona con le dita: con 1 o 2 ottave i tasti sono larghi. Spazio: suona e pausa. Frecce: 5 secondi avanti o indietro. I file si possono anche trascinare sulla pagina: restano in questo browser, non vengono inviati. Le dita sono un suggerimento calcolato. Lo spartito arrotonda i ritmi: un MIDI suonato a mano viene scritto in modo approssimato, e una nota tenuta si accorcia se la stessa mano ne suona un'altra.</p>
+<p class="aiuto">Tasti del computer di partenza: da Z a M un'ottava, da Q a P la successiva; le file sopra sono i tasti neri. Sul telefono si suona con le dita: con 1 o 2 ottave i tasti sono larghi. Spazio: suona e pausa. Frecce: 5 secondi avanti o indietro. Le dita sono un suggerimento calcolato. Lo spartito arrotonda i ritmi: un MIDI suonato a mano viene scritto in modo approssimato, e una nota tenuta si accorcia se la stessa mano ne suona un'altra.</p>
+<p class="aiuto" id="aiutoFile">Tastiere e pianoforti digitali si collegano via USB, o Bluetooth se il sistema li vede; pedale compreso. I file si possono anche trascinare sulla pagina: restano in questo browser, non vengono inviati.</p>
+<p class="aiuto" id="aiutoDemo" hidden>Versione di prova: solo i brani inclusi. Installato sul computer, il programma apre i tuoi file e si collega a tastiere e pianoforti digitali.</p>
 </div></footer>
 <script type="module" src="pagina.js"></script></body></html>
