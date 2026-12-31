@@ -56,8 +56,11 @@ export async function caricaMotore() {
     return { pezzi, campioni: tot };
   }
   const forma = t => { const p = riserva(512), ok = e.sy_forma(t, p, 64), v = new Float64Array(e.memory.buffer, p, 64).slice(); e.blood_free(p, 512); return ok ? v : null; };
+  // Un suono fatto a mano: i 64 numeri di uno di serie, e poi il volume che lo pareggia agli altri con la sua forma.
+  const ricetta = t => { const p = riserva(512), ok = e.sy_ricetta(t, p, 64), v = [...new Float64Array(e.memory.buffer, p, 64)]; e.blood_free(p, 512); return ok ? v : null; };
+  const misura = d => { const p = riserva(512), q = riserva(512); new Float64Array(e.memory.buffer, p, 64).set(d); const volume = e.sy_misura(p, 64, q, 64), forma = new Float64Array(e.memory.buffer, q, 64).slice(); e.blood_free(p, 512); e.blood_free(q, 512); return { volume, forma }; };
   const onda = i => { const p = riserva(256); e.sy_onda(i, p, 32); const v = new Float64Array(e.memory.buffer, p, 32).slice(); e.blood_free(p, 256); return v; };
-  return { byte, apri, cambia, onda, forma, imposta, musica, misure, chiave, esporta };
+  return { byte, apri, cambia, onda, forma, ricetta, misura, imposta, musica, misure, chiave, esporta };
 }
 // .vgz è un VGM compresso: si apre con un tetto, così un file piccolo non diventa enorme.
 export async function espandi(dati) {

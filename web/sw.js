@@ -1,7 +1,7 @@
 // Per usare la pagina anche senza rete. Ogni versione ha la sua cassa, riempita per intero: mai file di due versioni insieme.
 // VERSIONE è l'impronta dei file di questa cartella: la scrive `node prove/versione.mjs`.
-const VERSIONE = 'beac0e441cd9b717', CASSA = 'midi-player-' + VERSIONE;
-const FILE = ['./', 'stile.css', 'pagina.js', 'motore.js', 'motore.wasm', 'voce.js', 'pixel.js', 'registra.js', 'dita.js', 'progressi.js', 'gioco.js', 'spartito.js', 'lingua.js', 'manifesto.webmanifest', 'icona.svg', 'icona-192.png', 'icona-512.png', 'icona-piena.png', 'prova.mid', 'prova.vgm', 'prova.gbs', 'prova.nsf', 'prova-nes.vgm', 'prova-sms.vgm', 'prova-md.vgm'];
+const VERSIONE = '63e62a657a9bd24c', CASSA = 'midi-player-' + VERSIONE;
+const FILE = ['./', 'stile.css', 'pagina.js', 'motore.js', 'motore.wasm', 'voce.js', 'pixel.js', 'registra.js', 'dita.js', 'progressi.js', 'gioco.js', 'suoni.js', 'spartito.js', 'lingua.js', 'manifesto.webmanifest', 'icona.svg', 'icona-192.png', 'icona-512.png', 'icona-piena.png', 'prova.mid', 'prova.vgm', 'prova.gbs', 'prova.nsf', 'prova-nes.vgm', 'prova-sms.vgm', 'prova-md.vgm'];
 const riempi = () => caches.open(CASSA).then(c => c.addAll(FILE.map(f => new Request(f, { cache: 'reload' })))).catch(async x => { await caches.delete(CASSA); throw x; });
 // Una cassa svuotata mentre un'altra scheda era aperta si riempie di nuovo, ma solo se il sito ha ancora questa versione.
 const rimetti = async () => { if (await caches.has(CASSA) && (await (await caches.open(CASSA)).keys()).length >= FILE.length) return; const r = await fetch('sw.js', { cache: 'no-store' }); if (r.ok && (await r.text()).includes(`'${VERSIONE}'`)) await riempi(); };

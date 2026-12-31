@@ -5,6 +5,7 @@ import { registratore, salvaFile, testaWav } from './registra.js';
 import { diteggia } from './dita.js';
 import { progressi, impronta } from './progressi.js';
 import { partita, primato, giudizio } from './gioco.js';
+import * as Fatti from './suoni.js';
 import { componi, armatura, tempi, quarti, disegnaSpartito } from './spartito.js';
 const $ = s => document.querySelector(s), crea = (t, p, ...f) => { const x = Object.assign(document.createElement(t), p); x.append(...f); return x; };
 raccogli(document.body); traduci();
@@ -20,9 +21,14 @@ const TIMBRI = { 'Game Boy': { 0: 'Quadra', 1: 'Onda', 2: 'Rumore' }, 'NES': { 3
 const INSIEMI = ['Game Boy', 'NES', 'Master System', 'Mega Drive', 'Commodore 64', 'Super Nintendo', 'PC Engine', 'Atari 2600', 'Sala giochi', 'Strumenti musicali'];
 const MACCHINE = ['', 'Game Boy', 'NES', 'Master System', 'Mega Drive'];
 const NOMI_CANALI = { 1: ['Quadra 1', 'Quadra 2', 'Onda', 'Rumore'], 2: ['Quadra 1', 'Quadra 2', 'Triangolo', 'Rumore', 'Campioni'], 3: ['Quadra 1', 'Quadra 2', 'Quadra 3', 'Rumore'], 4: ['FM 1', 'FM 2', 'FM 3', 'FM 4', 'FM 5', 'FM 6', 'Quadra 1', 'Quadra 2', 'Quadra 3', 'Rumore'] };
-const nomeTimbro = t => T(Object.values(TIMBRI).find(g => g[t])[t]), batte = t => t === 2 || t === 45;
+const nomeTimbro = t => t >= Fatti.MIO ? nomeMio(t - Fatti.MIO) : T(Object.values(TIMBRI).find(g => g[t])[t]), batte = t => t === 2 || t === 45;
 const FORME = [['12,5%', '25%', '50%', '75%'], ['Dente', 'Triangolo', 'Sega', 'Organo']];
 const SIGLE = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'], ITALIANI = ['do', 'do#', 're', 're#', 'mi', 'fa', 'fa#', 'sol', 'sol#', 'la', 'la#', 'si'], NOMI = { map: k => (lingua() === 'en' ? SIGLE[k].toUpperCase() : ITALIANI[k]) };
+// I suoni fatti a mano: quelli conservati, la forma da disegnare di ognuno e quello aperto nell'editor (-1 = nessuno).
+const suoniMiei = Fatti.leggi(), formeMie = []; let aperto = -1;
+const nomeMio = i => suoniMiei[i]?.nome || T('Suono {0}', i + 1), inProva = () => !$('#editor').hidden && suoniMiei[aperto] ? Fatti.MIO + aperto : 0;
+const setDi = i => suoniMiei[i].p.flatMap((v, k) => k < 23 || k > 31 ? [[23, i * 64 + k, v]] : []), formaMia = i => formeMie[i] ??= suoniMiei[i] ? motore.misura(suoniMiei[i].p).forma : new Float64Array(64);
+const gruppoMio = ora => suoniMiei.some(Boolean) ? [crea('optgroup', { label: T('I miei suoni') }, ...suoniMiei.flatMap((x, i) => x ? [crea('option', { value: Fatti.MIO + i, textContent: nomeMio(i), selected: Fatti.MIO + i === ora })] : []))] : [];
 const NERO = k => [1, 3, 6, 8, 10].includes(k % 12);
 const VISTA = 3; // secondi di note visibili
 const motore = await caricaMotore().catch(x => { $('#esito').textContent = T(x.message); throw x; });
@@ -39,7 +45,7 @@ ult.s[0] = -1.5;
 
 // ---- suono ----
 const manda = (...set) => voce?.port.postMessage({ set });
-const tuttiISet = () => [[8, 0, +$('#volume').value], [3, 0, +$('#velocita').value / 100], [10, 0, $('#ottava').checked ? 1 : 0], [19, 0, $('#metro').checked ? 1 : 0], [20, 0, $('#conto').checked ? 1 : 0],
+const tuttiISet = () => [...suoniMiei.flatMap((x, i) => x ? setDi(i) : []), [24, 0, inProva()], [8, 0, +$('#volume').value], [3, 0, +$('#velocita').value / 100], [10, 0, $('#ottava').checked ? 1 : 0], [19, 0, $('#metro').checked ? 1 : 0], [20, 0, $('#conto').checked ? 1 : 0],
   ...(brano?.vgm === false ? [[15, 0, numero], [16, 0, suoni.midi], ...canali.flatMap((c, i) => [[14, i, c.timbro], [4, i, c.duty]]), ...brano.parti.map((p, i) => [11, i, p.canale]), [18, 0, +$('#soglia').value], [17, 0, +$('#mani').value]] : brano && suoni.reg ? [[16, 0, suoni.reg], ...canali.map((c, i) => [14, i, c.timbro])] : []),
   ...muto.map((v, i) => [5, i, v ? 1 : 0]), ...studio.map((v, i) => [9, i, v ? 1 : 0]),
   [6, 0, ripeti ? ripeti[0] : 0], [7, 0, ripeti?.[1] ?? 0]];
@@ -112,7 +118,7 @@ async function apri(nome, leggi, scelto = -1) {
   esito();
   $('#barra').max = r.durata; $('#fine').textContent = ora(r.durata);
   ult = { t: 0, s: new Float64Array(11) }; ult.s[0] = -1.5;
-  carica(); pannelli(); parti(); bottoni(); conti(); modi();
+  carica(); pannelli(); parti(); bottoni(); conti(); modi(); if (!$('#editor').hidden) mettiVoci();
 }
 const AVVISI = [[1, 'La cartuccia aveva altri circuiti sonori: qui mancano.'], [2, 'Campioni troppo lunghi: tagliati.'], [4, 'Il programma è stato fermato prima della fine.']];
 function esito() { $('#esito').textContent = T('{0} note, {1}', brano.n, ora(brano.durata)) + (brano.autore ? T(', di {0}', brano.autore) : '') + (gbs ? T(', programma: {0}', macchina()) : brano.vgm ? T(', registri originali: {0}', macchina()) : '') + AVVISI.filter(([b]) => brano.avvisi & b).map(([, x]) => '. ' + T(x)).join(''); }
@@ -152,7 +158,7 @@ function scelta(etichetta, voci, ora, fai) {
   const s = crea('select', {}, ...voci.map((x, v) => crea('option', { value: v, textContent: x, selected: v === ora }))); s.setAttribute('aria-label', etichetta); s.onchange = () => fai(+s.value); return s;
 }
 function sceltaTimbro(etichetta, ora, fai) {
-  const s = crea('select', {}, ...Object.entries(TIMBRI).map(([g, v]) => crea('optgroup', { label: T(g) }, ...Object.entries(v).map(([k, x]) => crea('option', { value: k, textContent: T(x), selected: +k === ora }))))); s.setAttribute('aria-label', etichetta); s.onchange = () => fai(+s.value); return s;
+  const s = crea('select', {}, ...Object.entries(TIMBRI).map(([g, v]) => crea('optgroup', { label: T(g) }, ...Object.entries(v).map(([k, x]) => crea('option', { value: k, textContent: T(x), selected: +k === ora })))), ...gruppoMio(ora)); s.setAttribute('aria-label', etichetta); s.onchange = () => fai(+s.value); return s;
 }
 function insiemi() { $('#suoni').replaceChildren(...INSIEMI.map((x, i) => crea('option', { value: i, textContent: i ? T(x) : brano?.vgm ? T('Originale') : x }))); $('#suoni').value = suoni[chi()]; }
 $('#suoni').onchange = e => { const v = suoni[chi()] = +e.target.value; if (!brano) return; const r = motore.cambia(16, 0, v); manda([16, 0, v]); rileggi(r); tracce(false); };
@@ -185,7 +191,7 @@ $('#numero').onchange = e => { if (!brano || brano.vgm) return; numero = +e.targ
 function bottoni() {
   const b = $('#play'); b.textContent = T(vuole ? 'Pausa' : 'Suona'); for (const x of ['#play', '#capo', '#barra', '#ripeti', '#gioca']) $(x).disabled = !brano || !!gioco && (x === '#barra' || x === '#ripeti');
   for (const x of ['#velocita', '#mani', '#numero', '#soglia', '#ottava', '#quale', '#quanto']) $(x).disabled = !!gioco;
-  $('#gioca').textContent = T(gioco ? 'Smetti' : 'Gioca'); $('#gioca').setAttribute('aria-pressed', !!gioco);
+  $('#apriEditor').disabled = !!gioco; $('#gioca').textContent = T(gioco ? 'Smetti' : 'Gioca'); $('#gioca').setAttribute('aria-pressed', !!gioco);
   const r = $('#ripeti'); r.textContent = T(!ripeti ? 'Ripeti da qui' : ripeti.length === 1 ? 'Fino a qui' : 'Togli ripetizione'); r.setAttribute('aria-pressed', !!ripeti);
 }
 
@@ -240,7 +246,7 @@ function disegna() {
     const mio = miei.has(k), lampo = gioco?.lampi.get(k); g.fillStyle = lampo && performance.now() - lampo.t < 260 ? VOTI[lampo.voto].c : mio || k === daLegare ? '#ff7aa8' : manca(k) ? '#ffd34d' : accesi.get(k) || (nero ? '#1b1f26' : '#f1f3f5');
     g.fillRect(t.x + D / 2, y0, t.l - D, h - (nero ? 3 * D : D));
     if (!nero && k % 12 === 0 && t.l > 14 * D) { g.fillStyle = '#5b6673'; g.font = `${11 * D}px system-ui`; g.textAlign = 'center'; g.fillText(NOMI.map(0) + (k / 12 - 1), t.x + t.l / 2, H - 6 * D); }
-    const q = LETTERE[k - +$('#base').value]; if (q && (legando || (gioco || studia()) && matchMedia('(hover:hover)').matches) && t.l > 12 * D) { g.fillStyle = nero ? '#fff' : '#10151b'; g.font = `600 ${12 * D}px system-ui`; g.textAlign = 'center'; g.fillText(q, t.x + t.l / 2, y0 + h - (nero ? 10 : 22) * D); }
+    const q = LETTERE[k - +$('#base').value]; if (q && (legando || (gioco || studia() || !$('#editor').hidden) && matchMedia('(hover:hover)').matches) && t.l > 12 * D) { g.fillStyle = nero ? '#fff' : '#10151b'; g.font = `600 ${12 * D}px system-ui`; g.textAlign = 'center'; g.fillText(q, t.x + t.l / 2, y0 + h - (nero ? 10 : 22) * D); }
   }
   tele.forEach((t, i) => riquadro(t, i));
   $('#avviso').hidden = !studia() || !brano;
@@ -260,7 +266,7 @@ function riquadro(t, i) {
   if (vera) onda(c, i, x0, yy, lw, hh, false);
   else if (tim === 0) { const k = [.125, .25, .5, .75][d] ?? .5; for (let j = 0; j < 2; j++) { const p = x0 + j * lw / 2; c.lineTo(p, yy); c.lineTo(p + k * lw / 2, yy); c.lineTo(p + k * lw / 2, yy + hh); c.lineTo(p + lw / 2, yy + hh); } }
   else if (tim === 1) { const tab = onde[d]; for (let j = 0; j < 64; j++) { const y = yy + hh * (1 - tab[j % 32] / 15); c.lineTo(x0 + j * lw / 64, y); c.lineTo(x0 + (j + 1) * lw / 64, y); } }
-  else if (tim > 2 && tim !== 45) { const f = forme[tim] ??= motore.forma(tim); for (let j = 0; j < 64; j++) c.lineTo(x0 + j * lw / 63, yy + hh * (1 - f[j]) / 2); }
+  else if (tim > 2 && tim !== 45) { const f = tim < Fatti.MIO ? forme[tim] ??= motore.forma(tim) : formaMia(tim - Fatti.MIO); for (let j = 0; j < 64; j++) c.lineTo(x0 + j * lw / 63, yy + hh * (1 - f[j]) / 2); }
   else { let r = 0x2f3; for (let j = 0; j < 26; j++) { r = (r >> 1) | (((r ^ (r >> 1)) & 1) << 14); const y = yy + (r & 1 ? 0 : hh); c.lineTo(x0 + j * lw / 26, y); c.lineTo(x0 + (j + 1) * lw / 26, y); } }
   c.stroke(); c.globalAlpha = 1;
   const meno = (s, y) => { const q = Math.min(u, Math.max(1, Math.floor(w * .94 / (s.length * 6)))); scrivi(c, s, Math.round((w - largo(s, q)) / 2), Math.round(y), q, '#fff'); };
@@ -286,7 +292,7 @@ $('#ripeti').onclick = () => {
 $('#impo').onclick = e => { const p = $('#pannello'); p.hidden = !p.hidden; e.currentTarget.setAttribute('aria-expanded', !p.hidden); };
 // Versione di prova pubblica, <html data-demo="pagina per installare">: solo i brani inclusi, niente file e niente dispositivi.
 const DEMO = document.documentElement.dataset.demo;
-if (DEMO !== undefined) { $('#file').disabled = $('#file').hidden = $('label[for=file]').hidden = $('#usb').hidden = $('#aiutoFile').hidden = true; $('#aiutoDemo').hidden = $('#installa').hidden = false; }
+if (DEMO !== undefined) { $('#file').disabled = $('#file').hidden = $('label[for=file]').hidden = $('#usb').hidden = $('#aiutoFile').hidden = $('#fileSuono').disabled = $('label[for=fileSuono]').hidden = true; $('#aiutoDemo').hidden = $('#installa').hidden = false; }
 // Due indirizzi separati da uno spazio: italiano e inglese.
 const versoInstalla = () => { if (DEMO !== undefined) { const v = DEMO.split(' '); $('#installa').href = (lingua() === 'en' && v[1]) || v[0] || '/'; } }; versoInstalla();
 $('#file').onchange = e => { const f = e.target.files[0]; if (f && DEMO === undefined) daFile(f); e.target.value = ''; };
@@ -437,13 +443,13 @@ function apriGioco(fatta = null) {
   controllaTraccia(); $('#giocoScelta').hidden = false; $('#giocoTitolo').focus({ preventScroll: true });
 }
 const chiudiGioco = () => { $('#giocoScelta').hidden = true; };
-$('#gioca').onclick = () => { if (gioco) { smetti(); play(false); } else if ($('#giocoScelta').hidden) { if (vuole) play(false); apriGioco(); } else chiudiGioco(); };
+$('#gioca').onclick = () => { if (gioco) { smetti(); play(false); } else if ($('#giocoScelta').hidden) { if (vuole) play(false); chiudiEditor(); apriGioco(); } else chiudiGioco(); };
 $('#giocoChiudi').onclick = chiudiGioco; $('#giocoVia').onclick = () => inizia();
 // Con una mano sola le note vengono da più canali: i tasti prendono il suono di quello che ne ha di più.
 const piuUsato = l => { const c = new Array(16).fill(0); for (const i of l) c[brano.note[i * 8 + 4]]++; return c.indexOf(Math.max(...c)); };
 async function inizia() {
   const x = $('#giocoTraccia').value, l = dellaTraccia(x), n = brano.note, livello = +$('#giocoLivello').value, velocita = $('#velocita').value / 100, ottave = $('#giocoOttave').checked; if (!l.length) return;
-  smetti(); chiudiGioco(); tuttiSu(); allenamento = null; ripeti = null; $('#mani').value = '0'; studio.fill(false); brano.spartito = null; if (!usb) $('#base').value = basi(l)[0]; pannelli();
+  smetti(); chiudiGioco(); chiudiEditor(); tuttiSu(); allenamento = null; ripeti = null; $('#mani').value = '0'; studio.fill(false); brano.spartito = null; if (!usb) $('#base').value = basi(l)[0]; pannelli();
   const c = x[0] === 'c' ? +x.slice(1) : -1, zitto = c >= 0 && !$('#giocoGuida').checked && !muto[c];
   const io = gioco = { p: partita(l.map(i => [n[i * 8], n[i * 8 + 2]]), { livello, velocita, ottave }), mie: new Set(l), via: false, salto: ++salti, lampi: new Map(), zitto: zitto ? c : -1, voto: '', chi: [impronta(new Uint8Array(Float64Array.from(l.flatMap(i => [n[i * 8], n[i * 8 + 2]])).buffer)), livello, velocita, +ottave].join('.') };
   vista(n[l[0] * 8 + 2]); conti(); bottoni(); $('#giocoConto').hidden = false; contoGioco();
@@ -474,10 +480,81 @@ $('#nastroApri').onclick = () => { if (presa) { const d = presa; $('#nastro').hi
 $('#wav').onclick = async e => {
   if (!brano) return; const b = e.currentTarget, sec = brano.durata / ($('#velocita').value / 100); if (sec > 1200) { $('#esito').textContent = T('Troppo lungo da salvare: al massimo 20 minuti.'); return; }
   b.disabled = true; const nome = $('#titolo').textContent.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'midi-player';
-  try { const r = await motore.esporta(dati, tuttiISet().filter(([c]) => ![6, 7, 9, 17, 19, 20].includes(c)).map(x => x[0] === 8 ? [8, 0, .8] : x), sec, p => { $('#esito').textContent = T('Preparo il file: {0}%', p); });
+  try { const r = await motore.esporta(dati, tuttiISet().filter(([c]) => ![6, 7, 9, 17, 19, 20, 22, 24].includes(c)).map(x => x[0] === 8 ? [8, 0, .8] : x), sec, p => { $('#esito').textContent = T('Preparo il file: {0}%', p); });
     salvaFile(nome + '.wav', [testaWav(r.campioni), ...r.pezzi], 'audio/wav'); $('#esito').textContent = T('File pronto: {0} secondi di audio.', Math.round(r.campioni / 48000)); } catch (x) { $('#esito').textContent = T(x.message); }
   b.disabled = false;
 };
+
+// ---- editor dei suoni ----
+// Ogni comando arriva subito al motore, anche a nota tenuta. Le note suonate mentre l'editor è aperto usano il suono che si sta facendo.
+let passi = [], daInviare = 0, mandati = null, frase = [];
+const detta = s => { $('#editorDetto').textContent = s; }, suono = () => suoniMiei[aperto];
+function conserva() { if (!Fatti.scrivi(suoniMiei)) detta(T('Suoni non conservati: memoria del browser piena o vietata. Salvali su file.')); }
+function segnaPasso() { passi.push([aperto, suono().p.slice()]); if (passi.length > 60) passi.shift(); $('#annullaSuono').disabled = false; }
+// Al motore va solo quello che è cambiato, al massimo una volta per fotogramma.
+function invia() { daInviare ||= requestAnimationFrame(() => { daInviare = 0; if (suono()) inviaOra(); }); }
+function inviaOra() {
+  const p = suono().p, m = motore.misura(p); p[22] = Math.min(6, m.volume * p[23]); formeMie[aperto] = m.forma;
+  const era = mandati?.i === aperto ? mandati.p : null; manda(...setDi(aperto).filter(([, k, v]) => !era || era[k % 64] !== v)); mandati = voce ? { i: aperto, p: p.slice() } : null; disegnaSuono();
+}
+function tela2(c) { misura(c); const x = c.getContext('2d'), d = Math.min(3, devicePixelRatio || 1); x.clearRect(0, 0, c.width, c.height); x.lineWidth = 2 * d; x.lineJoin = 'round'; return [x, c.width, c.height, d]; }
+function disegnaSuono() {
+  if ($('#editor').hidden || !suono()) return; const p = suono().p, mano = p[0] === 3; { const [x, w, h, d] = tela2($('#telaOnda')); x.strokeStyle = '#33404f'; x.lineWidth = d; x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke(); x.fillStyle = x.strokeStyle = '#4b9bf5';
+    const y = v => h / 2 - v * (h / 2 - 6 * d); if (mano) for (let k = 0; k < 32; k++) { const a = y(p[32 + k]); x.fillRect(k * w / 32 + d / 2, Math.min(a, h / 2) - d, w / 32 - d, Math.abs(a - h / 2) + 2 * d); } else { x.lineWidth = 2 * d; x.beginPath(); formaMia(aperto).forEach((v, j) => x.lineTo(j * w / 63, y(v))); x.stroke(); } }
+  { const [x, w, h, d] = tela2($('#telaTempo')), { l, su } = Fatti.sagoma(p), y = v => h - 4 * d - v * (h - 10 * d); x.strokeStyle = '#33404f'; x.beginPath(); x.moveTo(su * w, 0); x.lineTo(su * w, h); x.stroke(); x.strokeStyle = '#57c763'; x.beginPath(); for (const [a, b] of l) x.lineTo(a * w, y(b)); x.stroke(); }
+}
+function comandiSuono() {
+  const v = suono().p; $('#tipoSuono').value = v[0]; const f = Fatti.FORMA[v[0]]; $('#formaSuono').hidden = !f; if (f) { $('#formaSuono').replaceChildren(...f.map((x, i) => crea('option', { value: i, textContent: T(x) }))); $('#formaSuono').value = v[1]; }
+  $('#ondePronte').hidden = v[0] !== 3; $('#telaOnda').classList.toggle('disegna', v[0] === 3); $('#telaOnda').setAttribute('aria-label', T(v[0] === 3 ? 'Disegna l\'onda col dito o col mouse' : 'Forma dell\'onda'));
+  $('#comandi').replaceChildren(...Fatti.comandi(v).flatMap(([titolo, l]) => [crea('h3', { textContent: T(titolo) }), ...l.map(c => {
+    const o = crea('output', {}), i = crea('input', { type: 'range', min: 0, max: 1000 }), detto = () => { o.textContent = Fatti.scritto(c, v[c[0]], T, lingua() === 'it'); i.setAttribute('aria-valuetext', o.textContent); }; i.value = Fatti.versoCursore(c, v[c[0]]); detto();
+    let preso = false; i.oninput = () => { if (!preso) { segnaPasso(); preso = true; } v[c[0]] = Fatti.daCursore(c, +i.value); detto(); invia(); }; i.onchange = () => { preso = false; conserva(); }; return crea('label', {}, T(c[1]), o, i);
+  })]));
+}
+// Rilegge tutto l'editor. `intero`: anche i menu dei timbri nel resto della pagina.
+function mostraEditor(intero = false) {
+  const c = $('#mioSuono'), s = suono(); c.replaceChildren(...(suoniMiei.some(Boolean) ? [] : [crea('option', { value: -1, textContent: T('Ancora nessuno') })]), ...suoniMiei.flatMap((x, i) => x ? [crea('option', { value: i, textContent: nomeMio(i) })] : [])); c.value = s ? aperto : -1; c.disabled = !s;
+  $('#nuovoSuono').replaceChildren(crea('option', { value: '', textContent: T('Nuovo, partendo da…') }), ...Object.entries(TIMBRI).flatMap(([g, l]) => { const v = Object.entries(l).filter(([k]) => +k > 2 && +k < 45); return v.length ? [crea('optgroup', { label: T(g) }, ...v.map(([k, x]) => crea('option', { value: k, textContent: T(x) })))] : []; })); $('#nuovoSuono').disabled = !suoniMiei.includes(null);
+  $('#editorDentro').hidden = !s; $('#copiaSuono').disabled = !suoniMiei.includes(null); $('#annullaSuono').disabled = !passi.some(([i]) => i === aperto); manda([24, 0, inProva()]);
+  if (s) { $('#nomeSuono').value = nomeMio(aperto); $('#tipoSuono').replaceChildren(...Fatti.TIPI.map((x, i) => crea('option', { value: i, textContent: T(x) }))); comandiSuono(); mettiVoci(); inviaOra(); }
+  if (intero && brano) { pannelli(); parti(); }
+}
+// I canali che possono cambiare suono: con i registri originali di una console nessuno.
+function mettiVoci() { const libero = brano && !(brano.vgm && !suoni.reg); $('#mettiSuono').hidden = !brano; $('#mettiSuono').disabled = !libero; $('#mettiSuono').replaceChildren(crea('option', { value: '', textContent: T(libero ? 'Usalo su…' : 'Suono originale: cambia Suoni') }), ...(libero ? canali.flatMap((c, i) => batte(c.timbro) ? [] : [crea('option', { value: i, textContent: nomeCanale(i) + (c.timbro === Fatti.MIO + aperto ? ' ✓' : '') })]) : [])); }
+function posizioneEditor() { const e = $('#editor'); if (e.hidden) return; const r = tela.getBoundingClientRect(), y = r.bottom - hT / D - 8; e.style.maxHeight = Math.max(200, y - 8) + 'px'; }
+function apriEditor() { chiudiGioco(); if (!suono()) aperto = suoniMiei.findIndex(Boolean); $('#editor').hidden = false; $('#apriEditor').setAttribute('aria-pressed', true); detta(suono() ? T('I tasti suonano questo suono: provalo mentre lo cambi.') : T('Scegli da quale suono partire.')); mandati = null; mostraEditor(); posizioneEditor(); $('#editorTitolo').focus({ preventScroll: true }); }
+function chiudiEditor() { if ($('#editor').hidden) return; zittisci(); $('#editor').hidden = true; $('#apriEditor').setAttribute('aria-pressed', false); manda([24, 0, 0]); }
+function aggiungi(nome, p) { const i = suoniMiei.indexOf(null); if (i < 0) { detta(T('Hai già {0} suoni: eliminane uno.', Fatti.POSTI)); return false; } suoniMiei[i] = { nome: Fatti.nomePulito(nome), p }; aperto = i; mandati = null; detta(T('I tasti suonano questo suono: provalo mentre lo cambi.')); mostraEditor(true); conserva(); return true; }
+// Una frase breve, che non entra né nella registrazione né nei punti.
+const zittisci = () => { for (const [x, k] of frase) { clearTimeout(x); if (k >= 0) voce?.port.postMessage({ tasto: k, giu: false, forza: 1 }); } frase = []; };
+async function ascolta() { zittisci(); await audio(); await ctx.resume(); if ($('#editor').hidden) return; const nota = (k, a, b) => { frase.push([setTimeout(() => voce.port.postMessage({ tasto: k, giu: true, forza: 100 }), a), k], [setTimeout(() => voce.port.postMessage({ tasto: k, giu: false, forza: 1 }), b), -1]); }; [60, 64, 67].forEach((k, i) => nota(k, i * 220, i * 220 + 200)); for (const k of [48, 60, 64, 67, 72]) nota(k, 700, 1700); }
+const cambiaTutto = p => { segnaPasso(); const v = suono().p; p.forEach((x, i) => { v[i] = x; }); comandiSuono(); inviaOra(); conserva(); };
+$('#apriEditor').onclick = () => $('#editor').hidden ? apriEditor() : chiudiEditor(); $('#editorChiudi').onclick = chiudiEditor;
+$('#mioSuono').onchange = e => { aperto = +e.target.value; mandati = null; mostraEditor(); };
+$('#nuovoSuono').onchange = e => { const t = +e.target.value; if (!e.target.value) return; const p = motore.ricetta(t); p[18] ||= p[14] ? 5.3 : .7; p[23] = 1; aggiungi(nomeTimbro(t), p); };
+$('#nomeSuono').onchange = e => { suono().nome = Fatti.nomePulito(e.target.value); mostraEditor(true); conserva(); };
+$('#mettiSuono').onchange = e => { const i = +e.target.value, v = Fatti.MIO + aperto; if (e.target.value === '') return; manda([14, i, v]); rileggi(motore.cambia(14, i, v)); mettiVoci(); detta(T('{0} adesso suona così.', nomeCanale(i))); };
+$('#tipoSuono').onchange = e => { const t = +e.target.value, m = motore.ricetta(Fatti.MODELLO[t]), p = suono().p.slice(); for (const k of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17]) p[k] = m[k]; p[0] = t; cambiaTutto(p); };
+$('#formaSuono').onchange = e => { const p = suono().p.slice(); p[1] = +e.target.value; cambiaTutto(p); };
+$('#provaSuono').onclick = ascolta; $('#casoSuono').onclick = () => { cambiaTutto(Fatti.aCaso()); ascolta(); };
+$('#annullaSuono').onclick = () => { const i = passi.findLastIndex(x => x[0] === aperto); if (i < 0) return; const [[, p]] = passi.splice(i, 1), v = suono().p; p.forEach((x, k) => { v[k] = x; }); comandiSuono(); inviaOra(); conserva(); $('#annullaSuono').disabled = !passi.some(x => x[0] === aperto); };
+$('#copiaSuono').onclick = () => { aggiungi(T('{0}, copia', nomeMio(aperto)), suono().p.slice()); };
+$('#viaSuono').onclick = () => {
+  if (!confirm(T('Eliminare «{0}»? Non si può annullare.', nomeMio(aperto)))) return; zittisci(); const v = Fatti.MIO + aperto; passi = passi.filter(x => x[0] !== aperto);
+  let r = null; canali.forEach((c, i) => { if (c.timbro === v) { manda([14, i, 20]); r = motore.cambia(14, i, 20); } }); suoniMiei[aperto] = null; formeMie[aperto] = undefined; if (r) rileggi(r); aperto = suoniMiei.findIndex(Boolean); mandati = null; mostraEditor(true); conserva();
+};
+$('#ondePronte').append(...Object.entries(Fatti.ONDE).map(([n, f]) => { const b = crea('button', {}, T(n)); b.dataset.onda = n; b.onclick = () => { const p = suono().p.slice(); Fatti.punti(f).forEach((x, k) => { p[32 + k] = x; }); cambiaTutto(p); }; return b; }));
+{ // L'onda si disegna trascinando; fra due punti lontani si riempie in linea retta.
+  const c = $('#telaOnda'); let era = null; const punto = e => { const r = c.getBoundingClientRect(), h = r.height; return [Math.min(31, Math.max(0, Math.floor((e.clientX - r.left) / r.width * 32))), Math.min(1, Math.max(-1, (h / 2 - (e.clientY - r.top)) / (h / 2 - 6)))]; };
+  const segna = e => { const [k, v] = punto(e), [j, w] = era ?? [k, v], p = suono().p, n = Math.abs(k - j); for (let i = 0; i <= n; i++) p[32 + j + Math.sign(k - j) * i] = n ? w + (v - w) * i / n : v; era = [k, v]; invia(); };
+  c.onpointerdown = e => { if (suono()?.p[0] !== 3 || e.button) return; e.preventDefault(); c.setPointerCapture(e.pointerId); segnaPasso(); era = null; segna(e); }; c.onpointermove = e => { if (era) segna(e); }; c.onpointerup = c.onpointercancel = () => { if (era) { era = null; conserva(); } };
+}
+$('#salvaSuono').onclick = () => salvaFile((nomeMio(aperto).replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'suono') + '.json', [Fatti.inFile([suono()])], 'application/json');
+$('#fileSuono').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || DEMO !== undefined) return;
+  try { if (f.size > 262144) throw new Error('File troppo grande.'); const l = Fatti.daTesto(await f.text()); let n = 0; for (const s of l) if (aggiungi(s.nome, s.p)) n++; if (n) detta(n === l.length ? T('Suoni aggiunti: {0}.', n) : T('Suoni aggiunti: {0} su {1}, non c\'è altro posto.', n, l.length)); } catch (x) { detta(T(x.message)); }
+};
+addEventListener('resize', () => { posizioneEditor(); disegnaSuono(); });
 
 // ---- progressi ----
 // Dove il file non ha battute si contano tratti di 4 secondi.
@@ -513,7 +590,7 @@ $('#azzera').onclick = () => { storia?.azzera(); if (allenamento) { allenamento 
 
 // ---- lingua, uso senza rete ----
 $('#lingua').value = lingua();
-$('#lingua').onchange = e => { cambiaLingua(e.target.value); versoInstalla(); insiemi(); $('#soglia').options[0].textContent = $('#numero').options[0].textContent = T('Automatico'); for (const o of [...$('#soglia').options].slice(1)) o.textContent = nomeTasto(+o.value); $('#registra').textContent = T(nastro.attivo ? 'Ferma' : 'Registra'); $('#lega').textContent = T(legando ? 'Fine' : 'Scegli i tasti del computer');
+$('#lingua').onchange = e => { cambiaLingua(e.target.value); versoInstalla(); $('#ondePronte').childNodes.forEach(b => { b.textContent = T(b.dataset.onda); }); if (!$('#editor').hidden) { detta(''); mostraEditor(); } insiemi(); $('#soglia').options[0].textContent = $('#numero').options[0].textContent = T('Automatico'); for (const o of [...$('#soglia').options].slice(1)) o.textContent = nomeTasto(+o.value); $('#registra').textContent = T(nastro.attivo ? 'Ferma' : 'Registra'); $('#lega').textContent = T(legando ? 'Fine' : 'Scegli i tasti del computer');
   $('#nastroTesto').textContent = diNastro(); if (demo && !gbs) $('#titolo').textContent = T(demo);
   if (gioco) smetti(); $('#giocoScelta').hidden = true;
   if (brano) { pannelli(); parti(); bottoni(); conti(); if (gbs) for (const o of $('#quale').options) o.textContent = T('{0} di {1}', +o.value + 1, $('#quale').options.length); esito(); } };

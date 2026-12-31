@@ -53,6 +53,11 @@ const it = {
           ['Mouse e dita', 'Sulla tastiera disegnata in fondo allo schermo.'],
         ] },
         { titolo: 'Suoni', testo: ['Dieci serie: Game Boy, NES, Master System, Mega Drive, Commodore 64, Super Nintendo, PC Engine, Atari 2600, sala giochi e strumenti musicali. L’ultima segue gli strumenti indicati nel file MIDI.', 'Per ogni canale puoi anche scegliere uno fra 46 suoni. Sono tutti calcolati, senza registrazioni. Gli strumenti sono imitazioni: un pianoforte vero suona meglio.'] },
+        { titolo: 'Creare un suono', testo: ['Parti da uno dei 46 suoni o da uno a caso e cambialo mentre suoni: senti subito ogni modifica. Puoi anche darlo a un canale e ritoccarlo mentre il brano va avanti.'], elenco: [
+          ['Cinque tipi', 'Sintesi FM, onda filtrata, corda pizzicata, onda disegnata, circuito a 8 bit.'],
+          ['Onda disegnata', 'Un ciclo solo, tracciato con il dito o con il mouse.'],
+          ['Tenerli', 'Fino a 16 suoni restano nel tuo browser. Puoi salvarli in un file, passarli a qualcuno e riaprirli.'],
+        ], immagine: 'suoni' },
         { titolo: 'Salvare', testo: ['Quello che suoni si registra e si salva come file MIDI. Un brano fino a 20 minuti, alla velocità scelta, si salva come WAV mono a 48 kHz.'] },
       ],
     },
@@ -135,7 +140,7 @@ const it = {
       sezioni: [
         { titolo: 'I tuoi brani', testo: ['I file che apri vengono letti ed eseguiti dentro il browser. Non vengono inviati: il server del programma riceve soltanto la password di accesso e non ha un posto dove ricevere brani.', 'Vale anche per quello che registri e per i WAV: escono dal browser solo quando li salvi.'] },
         { titolo: 'Che cosa resta nel tuo browser', testo: ['Si cancella tutto dai dati dei siti, nelle impostazioni del browser.'], elenco: [
-          ['Nel programma', 'La lingua, i tasti del computer che hai scelto, i progressi degli ultimi 100 brani e i primati del gioco. Per riconoscere un brano si salva un codice ricavato dal file, non il file né il suo nome. C’è anche una copia della pagina, per usarla senza rete.'],
+          ['Nel programma', 'La lingua, i tasti del computer che hai scelto, i progressi degli ultimi 100 brani, i primati del gioco e i suoni che crei. Per riconoscere un brano si salva un codice ricavato dal file, non il file né il suo nome. C’è anche una copia della pagina, per usarla senza rete.'],
           ['In questo sito', 'La scelta fra tema chiaro e scuro.'],
         ] },
         { titolo: 'Cookie e statistiche', testo: ['Il sito e la prova nel browser non impostano cookie. Il programma installato ne usa due, solo per ricordare che sei entrato con la password. Niente statistiche di visita e niente caricato da altri domini.'] },
@@ -161,6 +166,7 @@ const it = {
     spartito: 'Vista Spartito: battute del brano di prova su un doppio pentagramma, con le note che suonano in rosso',
     studio: 'Studio di un brano: l’avviso dice quale nota suonare e il tasto è segnato in giallo',
     gioco: 'Fine di una partita: punti, precisione e quante note hanno preso ogni voto',
+    suoni: 'Editor dei suoni: un’onda disegnata a mano, la sua forma nel tempo e i comandi per cambiarla',
     telefono: 'Il programma su uno schermo da telefono, con pochi tasti larghi',
   },
   persa: { titolo: 'Questa pagina non esiste', torna: 'Torna alla pagina iniziale' },
@@ -219,6 +225,11 @@ const en = {
           ['Mouse and fingers', 'On the keyboard drawn at the bottom of the screen.'],
         ] },
         { titolo: 'Sounds', testo: ['Ten sets: Game Boy, NES, Master System, Mega Drive, Commodore 64, Super Nintendo, PC Engine, Atari 2600, arcade and musical instruments. The last one follows the instruments named in the MIDI file.', 'You can also pick one of 46 sounds for each channel. All of them are calculated, with no recordings. The instruments are imitations: a real piano sounds better.'] },
+        { titolo: 'Making a sound', testo: ['Start from one of the 46 sounds or from a random one and change it as you play: you hear every change at once. You can also give it to a channel and adjust it while the song goes on.'], elenco: [
+          ['Five kinds', 'FM synthesis, filtered wave, plucked string, drawn wave, 8-bit circuit.'],
+          ['Drawn wave', 'A single cycle, traced with a finger or the mouse.'],
+          ['Keeping them', 'Up to 16 sounds stay in your browser. You can save them to a file, pass them on and open them again.'],
+        ], immagine: 'suoni' },
         { titolo: 'Saving', testo: ['What you play can be recorded and saved as a MIDI file. A song of up to 20 minutes, at the chosen speed, can be saved as a mono 48 kHz WAV.'] },
       ],
     },
@@ -301,7 +312,7 @@ const en = {
       sezioni: [
         { titolo: 'Your songs', testo: ['The files you open are read and played inside the browser. They are not sent anywhere: the program’s server only receives the sign-in password and has nowhere to receive songs.', 'The same goes for your recordings and WAV files: they leave the browser only when you save them.'] },
         { titolo: 'What stays in your browser', testo: ['You can delete all of it from the site data in your browser settings.'], elenco: [
-          ['In the program', 'The language, the computer keys you chose, your progress on the last 100 songs and your game records. To recognise a song it stores a code worked out from the file, not the file or its name. There is also a copy of the page, for offline use.'],
+          ['In the program', 'The language, the computer keys you chose, your progress on the last 100 songs, your game records and the sounds you make. To recognise a song it stores a code worked out from the file, not the file or its name. There is also a copy of the page, for offline use.'],
           ['On this site', 'Your choice of light or dark theme.'],
         ] },
         { titolo: 'Cookies and analytics', testo: ['The site and the trial in the browser set no cookies. The installed program uses two, only to remember that you signed in with the password. No visitor analytics and nothing loaded from other domains.'] },
@@ -327,6 +338,7 @@ const en = {
     spartito: 'Score view: bars of the sample song on a grand staff, with the notes being played in red',
     studio: 'Practising a song: a message names the note to play and its key is marked in yellow',
     gioco: 'End of a game: points, accuracy and how many notes got each grade',
+    suoni: 'Sound editor: a wave drawn by hand, its shape over time and the controls that change it',
     telefono: 'The program on a phone screen, with a few wide keys',
   },
   persa: { titolo: 'This page does not exist', torna: 'Back to the home page' },

@@ -40,12 +40,19 @@ jobs:
       - if: failure()
         run: docker compose logs --tail 40
   browser:
+    # Poche prove per volta: con tutte insieme una macchina da quattro processori perde il tempo della musica.
+    strategy:
+      fail-fast: false
+      matrix:
+        quale: [chromium, firefox, webkit]
+        serie: ["browser aggiorna", "aiuti accesso", "gioco", "suoni"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
-      - run: sh prove/browser.sh
+      - run: sh prove/browser.sh ${{ matrix.quale }}
+        env: { SERIE: "${{ matrix.serie }}" }
   motore:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -85,7 +92,7 @@ jobs:
       - run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install playwright==1.66.1 && /tmp/v/bin/playwright install webkit chromium
       - run: |
           fuori=0
-          for b in webkit chromium; do for s in browser aiuti aggiorna accesso gioco; do /tmp/v/bin/python prove/$s.py $b || fuori=1; done; done
+          for b in webkit chromium; do for s in browser aiuti aggiorna accesso gioco suoni; do /tmp/v/bin/python prove/$s.py $b || fuori=1; done; done
           exit $fuori
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

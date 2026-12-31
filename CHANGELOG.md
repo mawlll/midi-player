@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Sound editor: make up to 16 sounds of your own and give them to any channel. Five kinds of synthesis, a wave you can draw by hand, random sounds to start from. You hear every change while you play.
+- Your sounds stay in the browser and can be saved to a file, shared and opened again.
+
 ## 1.2.0
 
 - User and password. The first start uses `admin` and `changeme`, only from the computer running the program or its home network, and asks for a new password at once. `ACCESSO=no` turns it off.

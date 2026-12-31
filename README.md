@@ -81,6 +81,8 @@ Songs up to 20 minutes, at the chosen speed, can be saved as WAV files. On a pho
 
 Ten sets: Game Boy, NES, Master System, Mega Drive, Commodore 64, Super Nintendo, PC Engine, Atari 2600, arcade, and musical instruments, which follows the instruments named in the MIDI file. You can also pick one of 46 sounds for each channel.
 
+**Create a sound** opens the editor. Start from any of the 46 sounds, from a random one or from a file, then change it while you play or while the song runs: kind of synthesis (FM, filtered wave, plucked string, drawn wave, 8-bit circuit), attack and release, brightness, vibrato, tremolo, breath, pitch and volume. The volume is evened out for you. You can keep 16 sounds; they stay in your browser, so save the ones you care about to a file. The files are plain JSON and hold numbers and a name, nothing else.
+
 Everything is calculated, with no recorded samples. The instruments are imitations: a real piano sounds better.
 
 ![A Game Boy music program](immagini/gbs.png)
