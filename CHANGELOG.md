@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: on Macs with Apple Silicon the installed app opened the browser under Rosetta, up to three minutes late. Run `node installa.mjs` again.
+
 ## 1.0.0
 
 First public version.
