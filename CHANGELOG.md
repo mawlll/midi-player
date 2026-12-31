@@ -8,6 +8,7 @@
 - Recording to MIDI, export to WAV.
 - English interface. Works offline and can be added to a phone's home screen.
 - Fixed: on Macs with Apple Silicon the installed app opened the browser under Rosetta, up to three minutes late. Run `node installa.mjs` again.
+- Fixed: at the end of a repeated section a drum of the next bar could be heard.
 
 ## 1.0.0
 
