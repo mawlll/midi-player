@@ -4,12 +4,15 @@ namespace motore
 
 pub const TIMBRI: u8 = 46
 pub const BATTERIA: u8 = 45
+/// Suoni fatti da chi usa il programma: numeri da 46 in poi.
+pub const MIO: u8 = 46
+pub const MIEI: u64 = 16
 /// Posti per ogni corda pizzicata.
 pub const CORDA: u64 = 2048
 
 /// Tipo: 0 FM a due coppie, 1 sega o impulso filtrati, 2 corda, 3 tabella, 4 circuito a onda semplice, 5 tamburo.
 @derive(Copy)
-priv struct Ricetta {
+pub struct Ricetta {
     tipo: u8 = 0
     forma: u8 = 0
     /// Prima coppia: rapporto del modulatore, indice iniziale, finale, tempo in ms.
@@ -31,6 +34,67 @@ priv struct Ricetta {
     soffio: f32 = 0.0
     /// Filtro in multipli della nota (in hertz per i tamburi), 0 = nessuno.
     taglio: f32 = 0.0
+    /// Solo nei suoni fatti a mano: larghezza dell'impulso (0 = cambia da sola), vibrato al secondo (0 = 5,3), tremolo,
+    /// scivolata iniziale in semitoni e la sua durata in ms, volume.
+    largo: f32 = 0.0
+    vv: f32 = 0.0
+    trem: f32 = 0.0
+    sc: f32 = 0.0
+    st: f32 = 60.0
+    liv: f32 = 1.0
+}
+
+priv fn tra(v: f64, lo: f64, hi: f64) -> f32 { std.num.clamp(v, lo, hi).to_f32() }
+
+/// Cambia un parametro, sempre dentro limiti sicuri: i numeri arrivano dalla pagina.
+pub fn Ricetta.metti(mut r: Ricetta, quale: u64, v: f64) -> bool {
+    match quale {
+        0 => r.tipo = std.num.clamp(v, 0.0, 4.0).to_u8()
+        1 => r.forma = std.num.clamp(v, 0.0, 2.0).to_u8()
+        2 => r.r1 = tra(v, 0.25, 16.0)
+        3 => r.i1 = tra(v, 0.0, 8.0)
+        4 => r.ie = tra(v, 0.0, 8.0)
+        5 => r.id = tra(v, 5.0, 6000.0)
+        6 => r.c2 = tra(v, 0.25, 16.0)
+        7 => r.r2 = tra(v, 0.25, 16.0)
+        8 => r.i2 = tra(v, 0.0, 8.0)
+        9 => r.l2 = tra(v, 0.0, 1.0)
+        10 => r.att = tra(v, 0.5, 3000.0)
+        11 => r.dec = tra(v, 10.0, 6000.0)
+        12 => r.sos = tra(v, 0.0, 1.0)
+        13 => r.ril = tra(v, 4.0, 4000.0)
+        14 => r.vib = tra(v, 0.0, 0.06)
+        15 => r.soffio = tra(v, 0.0, 1.0)
+        16 => r.taglio = tra(v, 0.0, 32.0)
+        17 => r.largo = tra(v, 0.0, 0.95)
+        18 => r.vv = tra(v, 0.0, 12.0)
+        19 => r.trem = tra(v, 0.0, 1.0)
+        20 => r.sc = tra(v, -24.0, 24.0)
+        21 => r.st = tra(v, 5.0, 2000.0)
+        22 => r.liv = tra(v, 0.0, 6.0)
+        _ => return false
+    }
+    true
+}
+
+/// La ricetta pronta da suonare: la corda vuole un filtro suo, l'onda disegnata sta dopo le tabelle fisse.
+pub fn Ricetta.pronta(r: Ricetta, posto: u64) -> Ricetta {
+    let x = r
+    if x.tipo == 2 { x.taglio = std.num.clamp(x.taglio, 0.05, 1.0) }
+    if x.tipo == 3 {
+        x.forma = 7u8 + posto.to_u8()
+        x.r1 = 32.0
+    }
+    x
+}
+
+/// Un'onda disegnata, senza la sua media.
+pub fn centra(o: [f32; 32]) -> [f32; 32] {
+    let x = o
+    let media: f32 = 0.0
+    for k in 0..32 { media += o[k] / 32.0 }
+    for k in 0..32 { x[k] = o[k] - media }
+    x
 }
 
 @derive(Copy)
@@ -52,6 +116,7 @@ pub struct Suono {
     f3: f32 = 0.0
     f4: f32 = 0.0
     lfo: f32 = 0.0
+    sg: f32 = 0.0
     lp1: f32 = 0.0
     lp2: f32 = 0.0
     lk: f32 = 1.0
@@ -277,10 +342,23 @@ priv fn Suono.pizzica(mut s: Suono, mut corde: Vec<f32>, base: u64, tasto: u8) {
 }
 
 pub fn suono_nuovo(timbro: u8, tasto: u8, hz: f32, forza: f32, mut corde: Vec<f32>, base: u64) -> Suono {
-    let r = if timbro == BATTERIA { tamburo(tasto) } else { ricetta(timbro) }
-    let s = Suono { viva: true, r: r, hz: hz, d: hz / 48000.0, seme: 77777 + tasto.to_u32() * 7919 }
-    s.liv = livello(timbro)
+    suono_da(if timbro == BATTERIA { tamburo(tasto) } else { ricetta(timbro) }, livello(timbro), tasto, hz, forza, mut corde, base)
+}
+
+pub fn suono_da(r: Ricetta, liv: f32, tasto: u8, hz: f32, forza: f32, mut corde: Vec<f32>, base: u64) -> Suono {
+    let s = Suono { viva: true, r: r, hz: hz, d: hz / 48000.0, seme: 77777 + tasto.to_u32() * 7919, sg: r.sc }
     s.osc = audio.ChipOsc.new(tasto.to_u64())
+    s.regola(r, liv, tasto, forza)
+    if r.tipo == 2 { s.pizzica(mut corde, base, tasto) }
+    s
+}
+
+/// Tempi e filtri di una ricetta. Vale anche per un suono già partito, mentre si muovono i comandi.
+pub fn Suono.regola(mut s: Suono, r: Ricetta, liv: f32, tasto: u8, forza: f32) {
+    let hz = s.hz
+    s.r = r
+    s.liv = liv
+    s.lk = 1.0
     // I suoni che si spengono da soli durano di più in basso, come nelle corde vere.
     let lungo: f32 = if r.sos == 0.0 && r.tipo != 5 { std.f64.pow(2.0, (60.0 - tasto.to_f64()) / 30.0).to_f32() } else { 1.0 }
     s.cala = 1.0 / (r.dec * lungo * 48.0)
@@ -291,12 +369,10 @@ pub fn suono_nuovo(timbro: u8, tasto: u8, hz: f32, forza: f32, mut corde: Vec<f3
     s.tetto = std.num.clamp((20000.0 / hz - r.c2) / rap - 1.0, 0.0, 8.0)
     if r.tipo < 2 && r.taglio > 0.0 { s.lk = filtro(std.num.max(r.taglio * hz, 700.0)) }
     if r.tipo == 5 { s.lk = filtro(r.taglio) } else { s.r.i1 = r.i1 * (0.5 + 0.5 * forza) }
-    if r.tipo == 2 { s.pizzica(mut corde, base, tasto) }
-    s
 }
 
 /// Prossimo campione, circa fra -1 e 1; `viva` diventa falso quando il suono è finito.
-pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32]; 7], rilascio: bool) -> f32 {
+pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32]; 23], rilascio: bool) -> f32 {
     if s.eta < 1_000_000_000 { s.eta += 1 }
     if s.r.tipo == 5 { return s.colpo(rilascio) }
     if rilascio {
@@ -317,9 +393,13 @@ pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32
     }
     // Vibrato e larghezza dell'impulso cambiano piano: basta ogni 32 campioni.
     if s.eta % 32 == 1 {
-        s.lfo = giro(s.lfo + (if s.r.vib > 0.0 { 5.3 } else { 0.7 }) * 32.0 / 48000.0)
+        s.lfo = giro(s.lfo + (if s.r.vv > 0.0 { s.r.vv } else if s.r.vib > 0.0 { 5.3 } else { 0.7 }) * 32.0 / 48000.0)
         let quanto = std.num.min(s.eta.to_f32() / 19200.0, 1.0)
         s.d = s.hz / 48000.0 * (1.0 + s.r.vib * quanto * seno(s.lfo))
+        if s.r.sc != 0.0 {
+            s.d = std.num.min(s.d * std.f64.pow(2.0, s.sg.to_f64() / 12.0).to_f32(), 0.45)
+            s.sg -= s.sg * std.num.min(32.0 / (s.r.st * 48.0), 1.0)
+        }
     }
     let x: f32 = 0.0
     match s.r.tipo {
@@ -338,7 +418,7 @@ pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32
         }
         1 => {
             s.f1 = giro(s.f1 + s.d)
-            let largo: f32 = if s.r.l2 > 0.0 { 0.5 } else { 0.5 + 0.32 * seno(s.lfo) }
+            let largo: f32 = if s.r.largo > 0.0 { std.num.max(s.r.largo, 0.05) } else if s.r.l2 > 0.0 { 0.5 } else { 0.5 + 0.32 * seno(s.lfo) }
             x = onda_smussata(s.r.forma, s.f1, s.d, largo)
             if s.r.l2 > 0.0 {
                 let d = s.d * (1.0 + s.r.l2)
@@ -367,10 +447,11 @@ pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32
             }
         }
         _ => {
+            let hz = if s.r.vib > 0.0 || s.r.sc != 0.0 { s.d * 48000.0 } else { s.hz }
             x = match s.r.forma {
-                0 => s.osc.step_pulse(s.hz, .Duty50)
-                1 => s.osc.step_triangle(s.hz)
-                _ => s.osc.step_noise(s.hz, true)
+                0 => s.osc.step_pulse(hz, .Duty50)
+                1 => s.osc.step_triangle(hz)
+                _ => s.osc.step_noise(hz, true)
             }
         }
     }
@@ -383,6 +464,7 @@ pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32
         s.lp2 += (s.lp1 - s.lp2) * s.lk
         x = s.lp2
     }
+    if s.r.trem > 0.0 { x = x * (1.0 - s.r.trem * (0.5 + 0.5 * seno(s.lfo))) }
     x * s.env * s.liv
 }
 
@@ -414,7 +496,7 @@ priv fn Suono.colpo(mut s: Suono, rilascio: bool) -> f32 {
 }
 
 /// Tabelle a gradini: PC Engine a 5 bit, sala giochi a 4 bit, disegno a 15 passi dell'Atari.
-pub fn altre_onde(mut o: [[f32; 32]; 7]) {
+pub fn altre_onde(mut o: [[f32; 32]; 23]) {
     let atari: [f32; 15] = [1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0]
     for k in 0..32 {
         let f = (k.to_f32() + 0.5) / 32.0
@@ -476,7 +558,7 @@ pub fn insieme(n: u8) -> ([u8; 4], u8, u8) {
 pub fn forma(timbro: u32, mut out: [f64]) -> u32 {
     if timbro < 3 || timbro >= TIMBRI.to_u32() || out.len() < 64 { return 0 }
     let corde: Vec<f32> = Vec.filled(CORDA, 0.0)
-    let onde: [[f32; 32]; 7] = [[0.0; 32]; 7]
+    let onde: [[f32; 32]; 23] = [[0.0; 32]; 23]
     altre_onde(mut onde)
     let t = timbro.to_u8()
     let hz: f32 = 187.5
@@ -492,4 +574,76 @@ pub fn forma(timbro: u32, mut out: [f64]) -> u32 {
     }
     for i in 0..64 { out[i] = out[i] / picco }
     1
+}
+
+/// I parametri di un timbro di serie, da cui partire per farne uno proprio: 23 numeri, poi da 32 a 63 la sua onda.
+@export("sy_ricetta")
+pub fn ricetta_di(timbro: u32, mut out: [f64]) -> u32 {
+    if timbro < 3 || timbro >= BATTERIA.to_u32() || out.len() < 64 { return 0 }
+    let t = timbro.to_u8()
+    let r = ricetta(t)
+    let onde: [[f32; 32]; 23] = [[0.0; 32]; 23]
+    altre_onde(mut onde)
+    let v: [f32; 23] = [r.tipo.to_f32(), if r.tipo == 3 { 0.0 } else { r.forma.to_f32() }, r.r1, r.i1, r.ie, r.id, r.c2, r.r2, r.i2, r.l2, r.att, r.dec, r.sos, r.ril, r.vib, r.soffio, r.taglio, r.largo, r.vv, r.trem, r.sc, r.st, livello(t)]
+    for i in 0..64 { out[i] = 0.0 }
+    for i in 0..23 { out[i] = v[i].to_f64() }
+    for k in 0..32 {
+        let f = (k.to_f32() + 0.5) / 32.0
+        out[32 + k] = if r.tipo == 3 { onde[r.forma.to_u64()][(f * r.r1).to_u64() % 32].to_f64() } else { seno(f).to_f64() }
+    }
+    1
+}
+
+/// Un suono fatto a mano, dato come i 64 numeri qui sopra: in `out` due periodi per disegnarlo; restituisce il volume che lo pareggia agli altri.
+@export("sy_misura")
+pub fn misura(dati: [f64], mut out: [f64]) -> f64 {
+    if dati.len() < 64 || out.len() < 64 { return 0.0 }
+    let r = Ricetta {}
+    let onde: [[f32; 32]; 23] = [[0.0; 32]; 23]
+    let o: [f32; 32] = [0.0; 32]
+    for i in 0..64 {
+        let v = dati[i]
+        if !(v > -1.0e9 && v < 1.0e9) { return 0.0 }
+        if i < 22 { let _ = r.metti(i, v) }
+        if i >= 32 { o[i - 32] = std.num.clamp(v, -1.0, 1.0).to_f32() }
+    }
+    onde[7] = centra(o)
+    let r = r.pronta(0)
+    let corde: Vec<f32> = Vec.filled(CORDA, 0.0)
+    // Il disegno: suono già aperto, senza scivolata.
+    let q = r
+    q.sc = 0.0
+    q.trem = 0.0
+    q.vib = 0.0
+    q.att = std.num.min(r.att, 50.0)
+    let s = suono_da(q, 1.0, 54, 187.5, 1.0, mut corde, 0)
+    for _ in 0..10240 { let _ = s.passo(mut corde, 0, onde, false) }
+    let picco: f64 = 0.0001
+    for i in 0..64 {
+        let x: f64 = 0.0
+        for _ in 0..8 { x = s.passo(mut corde, 0, onde, false).to_f64() }
+        out[i] = x
+        if x.abs() > picco { picco = x.abs() }
+    }
+    for i in 0..64 { out[i] = out[i] / picco }
+    // Il volume: tre note, il quinto di secondo più forte di ognuna.
+    let g: f64 = 1.0
+    let alto: f64 = 0.0001
+    for n in 0..3 {
+        let tasto = (48 + n * 12).to_u8()
+        let hz = 440.0 * std.f64.pow(2.0, (tasto.to_f64() - 69.0) / 12.0)
+        let s = suono_da(q, 1.0, tasto, hz.to_f32(), 0.862, mut corde, 0)
+        let forte: f64 = 0.0
+        for _ in 0..3 {
+            let e: f64 = 0.0
+            for _ in 0..9600 {
+                let x = s.passo(mut corde, 0, onde, false).to_f64()
+                e += x * x / 9600.0
+                if x.abs() > alto { alto = x.abs() }
+            }
+            if e > forte { forte = e }
+        }
+        g = g * std.f64.sqrt(forte + 1.0e-10)
+    }
+    std.num.clamp(std.num.min(0.705 / std.f64.pow(g, 1.0 / 3.0), 4.0 / alto), 0.05, 6.0)
 }
