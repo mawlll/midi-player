@@ -1,5 +1,7 @@
 # MIDI Player
 
+Site with a demo video: https://midi-player.multiutility.space
+
 **Falling notes on a piano keyboard, with every channel taken apart like a Game Boy soundtrack video.**
 
 Open a MIDI, VGM, GBS or NSF file: the notes fall on the keyboard, and each channel shows its waveform, duty cycle and current note. You can listen, slow down, loop a passage, mute channels, or switch on study mode and play the part yourself while the song waits for you.
@@ -95,6 +97,7 @@ The first run builds an image with the pinned Blood 0.0.28 compiler. After that 
 | `blood/audio/` | Audio package copied from the Blood repository |
 | `web/` | The page, and the compiled engine |
 | `prove/` | Tests |
+| `sito/` | The presentation site: `node sito/genera.mjs` writes its pages |
 
 ## Tests
 
