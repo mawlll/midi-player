@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- User and password. The first start uses `admin` and `changeme`, only from the computer running the program or its home network, and asks for a new password at once. `ACCESSO=no` turns it off.
+- Change password and sign out, in the Settings.
+- Demo mode for a public copy: included songs only, no files and no MIDI devices.
+- With Docker the password is kept in the `dati` volume.
+
 ## 1.1.0
 
 - VGM files from NES, Master System, Game Gear and Mega Drive; NSF music programs.

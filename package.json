@@ -1,6 +1,6 @@
 {
   "name": "midi-player",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Falling-notes player for MIDI, VGM, GBS and NSF files, with a sound engine written in Blood and compiled to WebAssembly",
   "license": "GPL-3.0-or-later",

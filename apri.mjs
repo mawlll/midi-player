@@ -1,7 +1,7 @@
-// Apre MIDI Player in una finestra propria, su Windows, macOS e Linux. Usa il server già acceso; se manca ne accende uno suo e lo chiude con la finestra.
+// Apre MIDI Player in una finestra propria, su Windows, macOS e Linux. Usa il server già acceso; se manca ne accende uno suo, raggiungibile solo da questo computer e quindi senza password, e lo chiude con la finestra.
 import { spawn } from 'node:child_process'; import { existsSync, lstatSync } from 'node:fs'; import { homedir } from 'node:os'; import { delimiter, join } from 'node:path'; import { fileURLToPath } from 'node:url';
 const S = process.platform, qui = n => fileURLToPath(new URL(n, import.meta.url)), pausa = ms => new Promise(f => setTimeout(f, ms));
-const vivo = async p => { try { const r = await fetch(`http://127.0.0.1:${p}/pagina.js`, { signal: AbortSignal.timeout(1500) }); return r.ok && (await r.text()).includes('motore.js'); } catch { return false; } };
+const vivo = async p => { try { const r = await fetch(`http://127.0.0.1:${p}/pagina.js`, { signal: AbortSignal.timeout(1500) }); const t = await r.text(); return r.ok ? t.includes('motore.js') : r.status === 401 && t.includes('content="MIDI Player"'); /* 401: chiede la password */ } catch { return false; } };
 // Serve un browser della famiglia Chromium per la finestra senza barre; altrimenti si usa quello predefinito.
 function browser() {
   if (process.env.MIDI_PLAYER_BROWSER) return process.env.MIDI_PLAYER_BROWSER;
@@ -13,7 +13,7 @@ function browser() {
 const inUso = () => ['lockfile', 'SingletonLock'].some(n => { try { lstatSync(qui('finestra/' + n)); return true; } catch { return false; } });
 let porta = await vivo(8097) ? 8097 : await vivo(8098) ? 8098 : 0, srv = null;
 if (!porta) {
-  porta = 8098; srv = spawn(process.execPath, [qui('avvia.mjs')], { env: { ...process.env, INDIRIZZO: '127.0.0.1', PORTA: '8098', SICUREZZA_LOG: '' }, stdio: 'ignore', windowsHide: true });
+  porta = 8098; srv = spawn(process.execPath, [qui('avvia.mjs')], { env: { ...process.env, INDIRIZZO: '127.0.0.1', PORTA: '8098', SICUREZZA_LOG: '', ACCESSO: 'no' }, stdio: 'ignore', windowsHide: true });
   for (let i = 0; i < 40 && !await vivo(porta); i++) await pausa(150);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { srv.kill(); process.exit(0); });
 }

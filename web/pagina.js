@@ -278,13 +278,16 @@ $('#ripeti').onclick = () => {
   else { ripeti = null; manda([7, 0, 0], [6, 0, 0]); } bottoni();
 };
 $('#impo').onclick = e => { const p = $('#pannello'); p.hidden = !p.hidden; e.currentTarget.setAttribute('aria-expanded', !p.hidden); };
+// Versione di prova pubblica, <html data-demo="pagina per installare">: solo i brani inclusi, niente file e niente dispositivi.
+const DEMO = document.documentElement.dataset.demo;
+if (DEMO !== undefined) { $('#file').disabled = $('#file').hidden = $('label[for=file]').hidden = $('#usb').hidden = $('#aiutoFile').hidden = true; $('#aiutoDemo').hidden = $('#installa').hidden = false; $('#installa').href = DEMO || '/'; }
 $('#file').onchange = e => { const f = e.target.files[0]; if (f) daFile(f); e.target.value = ''; };
 const daFile = f => apri(f.name, async () => { if (f.size > MAX) throw new Error('File troppo grande.'); return new Uint8Array(await f.arrayBuffer()); });
 $('#esempi').onchange = e => { const v = e.target.value; if (v) prova(v); e.target.value = ''; e.target.blur(); };
 let demo = null; const NOMI_DEMO = { 'prova.mid': 'Quattro canali', 'prova.vgm': 'Registri Game Boy', 'prova.gbs': 'Programma Game Boy', 'prova-nes.vgm': 'Registri NES', 'prova-sms.vgm': 'Registri Master System', 'prova-md.vgm': 'Registri Mega Drive', 'prova.nsf': 'Programma NES' }; const prova = v => apri(T(NOMI_DEMO[v]), async () => { const r = await fetch(v); if (!r.ok) throw new Error(T('brano non trovato')); return new Uint8Array(await r.arrayBuffer()); });
 let sopra = 0; const posa = si => { clearTimeout(sopra); $('#posa').hidden = !si; if (si) sopra = setTimeout(posa, 400, false); };
-addEventListener('dragover', e => { mosso = true; e.preventDefault(); posa(true); });
-addEventListener('drop', e => { e.preventDefault(); posa(false); const f = e.dataTransfer?.files[0]; if (f) { mosso = true; daFile(f); } });
+addEventListener('dragover', e => { e.preventDefault(); if (DEMO !== undefined) { if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; return; } mosso = true; posa(true); });
+addEventListener('drop', e => { e.preventDefault(); posa(false); const f = e.dataTransfer?.files[0]; if (f && DEMO === undefined) { mosso = true; daFile(f); } });
 
 const cambiaGbs = () => { if (gbs) { const { nome, d } = gbs; apri(nome, () => d, +$('#quale').value); } };
 $('#quale').onchange = $('#quanto').onchange = cambiaGbs;
@@ -342,6 +345,7 @@ tela.onpointerup = tela.onpointercancel = e => dito(e, true);
 // Pianoforte o tastiera MIDI. Col pedale giù le note lasciate continuano finché si alza.
 let pedale = false; const tenuti = new Set();
 $('#usb').onclick = async () => {
+  if (DEMO !== undefined) return;
   if (!navigator.requestMIDIAccess) { $('#esito').textContent = T('Questo browser non gestisce le tastiere MIDI: usare Chrome, Edge o Firefox.'); return; }
   let m; try { m = await navigator.requestMIDIAccess(); } catch { $('#esito').textContent = T('Permesso per il pianoforte negato.'); return; }
   const collega = () => {
@@ -452,6 +456,16 @@ $('#lingua').value = lingua();
 $('#lingua').onchange = e => { cambiaLingua(e.target.value); insiemi(); $('#soglia').options[0].textContent = $('#numero').options[0].textContent = T('Automatico'); for (const o of [...$('#soglia').options].slice(1)) o.textContent = nomeTasto(+o.value); $('#registra').textContent = T(nastro.attivo ? 'Ferma' : 'Registra'); $('#lega').textContent = T(legando ? 'Fine' : 'Scegli i tasti del computer');
   $('#nastroTesto').textContent = diNastro(); if (demo && !gbs) $('#titolo').textContent = T(demo);
   if (brano) { pannelli(); parti(); bottoni(); conti(); if (gbs) for (const o of $('#quale').options) o.textContent = T('{0} di {1}', +o.value + 1, $('#quale').options.length); esito(); } };
+// Solo dove il server chiede la password. Uscendo si svuota anche la copia per l'uso senza rete.
+$('#conAccesso').hidden = !/(^|; )midi_player_accesso=1/.test(document.cookie);
+$('#password').onclick = () => { location.href = 'password'; };
+const svuota = async () => { try { for (const n of await caches.keys()) if (n.startsWith('midi-player')) await caches.delete(n); await (await navigator.serviceWorker.getRegistration())?.unregister(); } catch {} location.reload(); };
+$('#esci').onclick = async () => {
+  try { const r = await fetch('esci', { method: 'POST', redirect: 'manual' }); if (r.type !== 'opaqueredirect' && r.status !== 401) throw 0; } catch { $('#esito').textContent = T('Uscita non riuscita: il server non risponde.'); return; }
+  svuota();
+};
+// La copia per l'uso senza rete non basta per restare: se il server risponde e dice di no, si torna alla pagina di accesso.
+if (navigator.serviceWorker?.controller) fetch('sw.js?accesso', { cache: 'no-store' }).then(r => { if (r.status === 401) svuota(); }, () => {});
 // Una versione nuova prende posto solo se chi guarda non ha ancora toccato niente; altrimenti alla prossima apertura.
 if (isSecureContext && 'serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, prima = !!sw.controller, passa = w => { if (prima && !mosso) w.postMessage('adesso'); };

@@ -6,8 +6,8 @@ def vero(c, m):
     global rossi
     print('ok   ' if c else 'ROSSO', nome, m, flush=True); rossi += not c
 nodo = shutil.which('node') or (glob.glob('/pwlib/playwright/driver/node') + glob.glob('/usr/**/playwright/driver/node', recursive=True))[0]
-D = pathlib.Path(tempfile.mkdtemp()); shutil.copytree(QUI / 'web', D / 'web'); (D / 'prove').mkdir(); shutil.copy(QUI / 'avvia.mjs', D); shutil.copy(QUI / 'prove/versione.mjs', D / 'prove')
-def accendi(): s = subprocess.Popen([nodo, str(D / 'avvia.mjs')], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': PORTA, 'TETTO': '5000'}); time.sleep(1); return s
+D = pathlib.Path(tempfile.mkdtemp()); shutil.copytree(QUI / 'web', D / 'web'); (D / 'prove').mkdir(); shutil.copy(QUI / 'avvia.mjs', D); shutil.copy(QUI / 'accesso.mjs', D); shutil.copy(QUI / 'prove/versione.mjs', D / 'prove')
+def accendi(): s = subprocess.Popen([nodo, str(D / 'avvia.mjs')], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': PORTA, 'TETTO': '5000', 'ACCESSO': 'no'}); time.sleep(1); return s
 def pubblica(n):  # pagina e modulo cambiano insieme: se si mescolano si vede
     global srv
     for f, x in [('index.html', '<title>'), ('lingua.js', 'export const lingua =')]:

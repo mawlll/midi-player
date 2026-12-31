@@ -6,7 +6,7 @@ Site with a demo video: https://midi-player.multiutility.space
 
 Open a MIDI, VGM, GBS or NSF file: the notes fall on the keyboard, and each channel shows its waveform, duty cycle and current note. You can listen, slow down, loop a passage, mute channels, or switch on study mode and play the part yourself while the song waits for you.
 
-The sound engine, the file readers and the Game Boy emulation are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. Files stay in your browser: nothing is uploaded. The interface is in Italian and English.
+The sound engine, the file readers and the Game Boy emulation are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. Files stay in your browser: songs are never uploaded. The interface is in Italian and English.
 
 ![A MIDI song with musical instruments](immagini/midi.png)
 
@@ -20,9 +20,9 @@ cd midi-player
 node avvia.mjs
 ```
 
-Then open <http://127.0.0.1:8097>. Set the `PORTA` environment variable to use another port.
+Then open <http://127.0.0.1:8097> and sign in with user `admin` and password `changeme`: you are asked to choose your own password right away. Set the `PORTA` environment variable to use another port.
 
-**As an app, in its own window:** `node installa.mjs` adds an icon to the Desktop and Start menu on Windows, to `~/Applications` on macOS, to the applications menu on Linux. `node installa.mjs --togli` removes it. Leave the folder where it is after installing. The separate window needs Edge, Chrome, Brave or Chromium; without one, your default browser opens.
+**As an app, in its own window:** `node installa.mjs` adds an icon to the Desktop and Start menu on Windows, to `~/Applications` on macOS, to the applications menu on Linux. `node installa.mjs --togli` removes it. Leave the folder where it is after installing. The separate window needs Edge, Chrome, Brave or Chromium; without one, your default browser opens. If the server is not already running, the app starts its own, reachable only from that computer and without a password.
 
 **With Docker**, on x86-64 or ARM64:
 
@@ -30,7 +30,17 @@ Then open <http://127.0.0.1:8097>. Set the `PORTA` environment variable to use a
 docker compose up -d --build
 ```
 
-The `web` folder is a plain static site, so any web server can host it. Outside your own computer it must be served over HTTPS, or the browser will not start the audio.
+## Password and going online
+
+- **First start.** `admin` and `changeme` only work from the computer running the program or its home network, and only to choose the real password. From the internet the program stays closed until you do. On a remote server, reach it through an SSH tunnel: `ssh -L 8097:127.0.0.1:8097 server`.
+- **Choose the password before you put the program online.** Reverse proxies are recognised by the headers they add; one that adds none and rewrites the host name looks like a visit from home.
+- **Afterwards** you stay signed in for 30 days on each device. *Change password* and *Sign out* are in the Settings. Ten wrong attempts block an address for 30 minutes. Behind a proxy other than Cloudflare all visitors share one address, and so the block.
+- **Forgotten password.** Delete `dati/accesso.json` and restart; with Docker, `docker compose down -v` and start again. The file holds a scrypt hash, never the password.
+- **No password.** Start with `ACCESSO=no`, if something else already protects the program.
+
+Outside your own computer the program must be served over HTTPS, or the browser will not start the audio.
+
+The `web` folder is also a plain static site that any web server can host, without a password. With `<html data-demo="address of your install page">` in `index.html` it becomes a public demo: included songs only, no files and no MIDI devices.
 
 ## What it opens
 

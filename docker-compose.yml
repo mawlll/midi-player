@@ -5,6 +5,9 @@ services:
     image: midi-player:1
     # Solo questo computer. Altra porta: PORTA=9000 docker compose up -d
     ports: ["127.0.0.1:${PORTA:-8097}:8097"]
+    # ACCESSO=no toglie utente e password. L'impronta della password sta nel volume.
+    environment: { ACCESSO: "${ACCESSO:-si}" }
+    volumes: ["dati:/dati"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -16,3 +19,5 @@ services:
       interval: 60s
       timeout: 5s
     logging: { driver: json-file, options: { max-size: "2m", max-file: "2" } }
+volumes:
+  dati:

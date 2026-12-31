@@ -29,3 +29,4 @@ footer{flex:0 1 auto;min-height:0;background:var(--piano);padding:8px 12px;overf
 @media(max-height:600px){.can canvas{height:44px}.can h2,#esito{display:none}.can{padding:4px 3px}header{padding-bottom:6px}}
 @media(max-height:480px){.can{display:flex;gap:4px;align-items:center}.can canvas{width:40%;min-width:44px;height:38px}.can .com{flex:1;flex-wrap:nowrap}.molti .can{flex-basis:180px}}
 @media(min-width:601px) and (min-height:601px){#scena{flex-basis:max(110px,min(190px,25dvh))}}
+.bot{text-decoration:none}

@@ -11,7 +11,7 @@ def va(c, m):  # controlli che hanno bisogno di una scheda audio
     if FERMO: saltati += 1
     else: vero(c, m)
 nodo = shutil.which('node') or (glob.glob('/pwlib/playwright/driver/node') + glob.glob('/usr/**/playwright/driver/node', recursive=True))[0]
-srv = subprocess.Popen([nodo, QUI + '/avvia.mjs'], stdout=subprocess.DEVNULL); time.sleep(1)
+srv = subprocess.Popen([nodo, QUI + '/avvia.mjs'], stdout=subprocess.DEVNULL, env={**os.environ, 'ACCESSO': 'no'}); time.sleep(1)
 SPIA = """const o=AudioNode.prototype.connect;AudioNode.prototype.connect=function(d,...r){if(this instanceof AudioWorkletNode&&d instanceof AudioDestinationNode){window.__an=this.context.createAnalyser();o.call(this,__an)}return o.call(this,d,...r)};
 window.liv=()=>{if(!window.__an)return -1;const a=new Float32Array(2048);__an.getFloatTimeDomainData(a);let m=0;for(const x of a)m=Math.max(m,Math.abs(x));return m};
 window.__in={name:'Piano finto',state:'connected'};window.__m={inputs:new Map([['a',window.__in]])};navigator.requestMIDIAccess=async()=>window.__m;"""

@@ -11,7 +11,7 @@ def va(c, m):
     if FERMO: saltati += 1
     else: vero(c, m)
 nodo = shutil.which('node') or (glob.glob('/pwlib/playwright/driver/node') + glob.glob('/usr/**/playwright/driver/node', recursive=True))[0]; PORTA = os.environ.get('PORTA', '8099')
-accendi = lambda: (subprocess.Popen([nodo, QUI + '/avvia.mjs'], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': PORTA, 'TETTO': '5000'}), time.sleep(1))[0]
+accendi = lambda: (subprocess.Popen([nodo, QUI + '/avvia.mjs'], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': PORTA, 'TETTO': '5000', 'ACCESSO': 'no'}), time.sleep(1))[0]
 srv = accendi(); U = f'http://127.0.0.1:{PORTA}/'
 with sync_playwright() as p:
     args = {'args': ['--autoplay-policy=no-user-gesture-required']} if nome == 'chromium' else {}
