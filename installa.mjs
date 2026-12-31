@@ -9,8 +9,9 @@ if (S === 'win32') {
   const app = join(homedir(), 'Applications', 'MIDI Player.app'), c = join(app, 'Contents'); rmSync(app, { recursive: true, force: true });
   if (!togli) {
     mkdirSync(join(c, 'MacOS'), { recursive: true }); mkdirSync(join(c, 'Resources')); copyFileSync(qui('icona.icns'), join(c, 'Resources', 'icona.icns'));
+    // L'eseguibile è uno script: senza LSArchitecturePriority macOS lo crede per Intel e su Apple Silicon il browser parte sotto Rosetta, anche tre minuti dopo.
     const voci = { CFBundleName: 'MIDI Player', CFBundleDisplayName: 'MIDI Player', CFBundleIdentifier: 'local.midi-player', CFBundleExecutable: 'midi-player', CFBundleIconFile: 'icona', CFBundlePackageType: 'APPL', CFBundleShortVersionString: '1.0.0', CFBundleVersion: '1' };
-    writeFileSync(join(c, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n' + Object.entries(voci).map(([k, v]) => `  <key>${k}</key><string>${v}</string>\n`).join('') + '</dict></plist>\n');
+    writeFileSync(join(c, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n' + Object.entries(voci).map(([k, v]) => `  <key>${k}</key><string>${v}</string>\n`).join('') + '  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>\n</dict></plist>\n');
     const sh = s => "'" + s.replaceAll("'", "'\\''") + "'", f = join(c, 'MacOS', 'midi-player'); writeFileSync(f, `#!/bin/sh\nexec ${sh(nodo)} ${sh(qui('apri.mjs'))}\n`); chmodSync(f, 0o755);
   }
   fatto(app);

@@ -5,29 +5,17 @@ jobs:
   mac:
     runs-on: macos-latest
     timeout-minutes: 9
-    strategy: { fail-fast: false, matrix: { caso: [diretto, open, app, app-dopo-diretto] } }
+    strategy: { fail-fast: false, matrix: { caso: [nuovo, vecchio] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: "24" }
-      - name: primo avvio
-        env: { CASO: "${{ matrix.caso }}" }
-        run: |
-          mkdir -p prove/foto; C="/Applications/Google Chrome.app"; B="$C/Contents/MacOS/Google Chrome"
-          A="--remote-debugging-port=9333 --no-first-run --no-default-browser-check"
-          node avvia.mjs >/dev/null 2>&1 & sleep 2; curl -s -o /dev/null -w "server %{http_code}\n" http://127.0.0.1:8097/ || true
-          node installa.mjs
-          aspetta() { T=$(date +%s); for i in $(seq 1 $1); do curl -s -m 1 http://127.0.0.1:9333/json/version >/dev/null && { echo "RISULTATO $2: risponde dopo $(( $(date +%s)-T )) s"; return 0; }; sleep 1; done; echo "RISULTATO $2: muto dopo $(( $(date +%s)-T )) s"; return 1; }
-          diretto() { "$B" --app=http://127.0.0.1:8097/ --user-data-dir=/tmp/p1 $A 2>/tmp/err.txt & }
-          case $CASO in
-            diretto) diretto;;
-            open) open -na "$C" --args --app=http://127.0.0.1:8097/ --user-data-dir=/tmp/p1 $A;;
-            app) open --env "MIDI_PLAYER_ARGOMENTI=--remote-debugging-port=9333" "$HOME/Applications/MIDI Player.app";;
-            app-dopo-diretto) diretto; aspetta 200 "diretto iniziale" || true; pkill -f "Google Chrome" || true; sleep 4; open --env "MIDI_PLAYER_ARGOMENTI=--remote-debugging-port=9333" "$HOME/Applications/MIDI Player.app";;
-          esac
-          aspetta 30 $CASO || { P=$(pgrep -f "MacOS/Google Chrome" | head -1); ps -axo pid,ppid,stat,etime,command | grep -i "chrome\|syspolicy\|xprotect\|midi" | grep -v grep | cut -c1-170; sudo sample $P 2 2>/dev/null | head -45 | cut -c1-150; aspetta 240 $CASO; } || true
-          screencapture -x prove/foto/schermo-$CASO.png || true; tail -5 /tmp/err.txt 2>/dev/null || true
+      - run: node installa.mjs
+      - if: matrix.caso == 'vecchio'
+        run: plutil -remove LSArchitecturePriority "$HOME/Applications/MIDI Player.app/Contents/Info.plist"
+      - run: node prove/finestra.mjs
+      - run: node prove/finestra.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with: { name: "mac-${{ matrix.caso }}", path: prove/foto/, retention-days: 3 }
