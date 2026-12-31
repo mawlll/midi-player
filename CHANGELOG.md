@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - VGM files from NES, Master System, Game Gear and Mega Drive; NSF music programs.
 - Separate hands, progress with automatic repeat of hard bars, metronome, count-in, note names and suggested fingers.
