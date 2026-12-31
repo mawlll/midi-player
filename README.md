@@ -69,7 +69,7 @@ Everything is calculated, with no recorded samples. The instruments are imitatio
 sh compila.sh
 ```
 
-The first run builds an image with the pinned Blood 0.0.28 compiler. After that it works offline and gives the same file, byte for byte.
+The first run builds an image with the pinned Blood 0.0.28 compiler. After that it works offline. On another computer the file may differ by a few bytes; run the tests to check it.
 
 | Folder | Content |
 |---|---|
