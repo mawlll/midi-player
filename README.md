@@ -2,9 +2,9 @@
 
 **Falling notes on a piano keyboard, with every channel taken apart like a Game Boy soundtrack video.**
 
-Open a MIDI, VGM or GBS file: the notes fall on the keyboard, and each channel shows its waveform, duty cycle and current note. You can listen, slow down, loop a passage, mute channels, or switch on study mode and play the part yourself while the song waits for you.
+Open a MIDI, VGM, GBS or NSF file: the notes fall on the keyboard, and each channel shows its waveform, duty cycle and current note. You can listen, slow down, loop a passage, mute channels, or switch on study mode and play the part yourself while the song waits for you.
 
-The sound engine, the file readers and the Game Boy emulation are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. Files stay in your browser: nothing is uploaded. The interface is in Italian.
+The sound engine, the file readers and the Game Boy emulation are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. Files stay in your browser: nothing is uploaded. The interface is in Italian and English.
 
 ![A MIDI song with musical instruments](immagini/midi.png)
 
@@ -35,8 +35,9 @@ The `web` folder is a plain static site, so any web server can host it. Outside 
 | File | What you get |
 |---|---|
 | `.mid`, `.midi` | Formats 0 and 1, tempo and time signature changes, up to 200,000 notes |
-| `.vgm`, `.vgz` | Game Boy register logs, played by an emulated sound chip |
+| `.vgm`, `.vgz` | Register logs from Game Boy, NES, Master System, Game Gear and Mega Drive, played by emulated sound chips |
 | `.gbs` | Game Boy music programs, run on an emulated processor. You choose the song and how long to play it |
+| `.nsf` | NES music programs, run on an emulated processor, without the extra sound chips some cartridges had |
 
 ## Playing along
 
@@ -45,6 +46,22 @@ The `web` folder is a plain static site, so any web server can host it. Outside 
 - **Mouse or fingers** on the keyboard on screen. On a phone choose 1 or 2 octaves in *Tasti* to get wide keys.
 
 Acoustic instruments cannot be used: the program does not listen through the microphone.
+
+**Study aids**
+
+- **Hands**: play the right or the left hand while the program plays the other. If the song has two parts, each hand gets one; otherwise the notes are divided by reach, or at a key you choose.
+- **Progress**: accuracy per song and the bars where you go wrong. One button repeats the hard bars, each until you play it twice without mistakes. Kept in your browser.
+- **Metronome** and a one-bar count-in.
+- **Note names and suggested fingers** on the falling notes. The fingers are calculated, not written by a teacher.
+- **Record** what you play and save it as a MIDI file.
+
+## Views
+
+- **Falling notes** on the keyboard.
+- **Channels**: the live waveform, volume and note of each channel.
+- **Score**: a scrolling grand staff, for MIDI files. Rhythms are rounded to sixteenths and triplets, so a file played by hand is written only roughly.
+
+Any song can be saved as a WAV file. On a phone, add the page to the home screen; after the first visit it also works offline.
 
 ## Sounds
 
@@ -57,8 +74,9 @@ Everything is calculated, with no recorded samples. The instruments are imitatio
 ## Limits
 
 - MIDI format 2 is not supported. An instrument change in the middle of a part is ignored: the first one counts.
-- VGM and GBS are for the Game Boy only. GBS programs that rely on interrupts may not play.
-- VGM and GBS were tested with files made for this project, not with files from commercial games.
+- GBS programs that rely on interrupts may not play. NSF files are played with the console's own sound chip only.
+- Hands and the score need a MIDI file.
+- VGM, GBS and NSF were tested with files made for this project, not with files from commercial games.
 - MP3 and video files are not supported.
 
 ## Building the engine

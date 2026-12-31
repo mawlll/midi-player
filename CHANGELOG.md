@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- VGM files from NES, Master System, Game Gear and Mega Drive; NSF music programs.
+- Separate hands, progress with automatic repeat of hard bars, metronome, count-in, note names and suggested fingers.
+- Channel and score views.
+- Recording to MIDI, export to WAV.
+- English interface. Works offline and can be added to a phone's home screen.
 - Fixed: on Macs with Apple Silicon the installed app opened the browser under Rosetta, up to three minutes late. Run `node installa.mjs` again.
 
 ## 1.0.0
