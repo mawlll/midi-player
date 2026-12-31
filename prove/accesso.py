@@ -12,7 +12,7 @@ def spegni(): srv.kill(); srv.wait()
 P1, P2 = 'prova-di-collaudo-7', 'seconda-di-collaudo-8'
 srv = accendi('no')
 with sync_playwright() as p:
-    b = getattr(p, nome).launch(); c = b.new_context(locale='it-IT', viewport={'width': 1100, 'height': 760}); g = c.new_page(); err = []; g.on('pageerror', lambda x: err.append(str(x)))
+    b = getattr(p, nome).launch(); c = b.new_context(locale='it-IT', viewport={'width': 1100, 'height': 760}); g = c.new_page(); err = []; g.on('pageerror', lambda x: None if nome == "firefox" and "NetworkError when attempting to fetch" in str(x) else err.append(str(x)))  # Firefox: pagina lasciata mentre carica
     g.on('console', lambda m: err.append(m.text) if m.type == 'error' and 'Content Security' in m.text else None)
     casse = lambda: g.evaluate('caches.keys().then(k=>k.length)'); foto = lambda n: g.screenshot(path=str(QUI / f'prove/foto/accesso-{nome}-{n}.png'))
     def entra(pw): g.fill('[name=utente]', 'admin'); g.fill('[name=password]', pw); g.click('button')
