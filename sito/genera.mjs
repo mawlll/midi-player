@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { T } from './testi.mjs';
 
 const QUI = new URL('./', import.meta.url), FONTI = new URL('fonti/', QUI), WEB = new URL('../web/', QUI), FUORI = new URL('pubblico/', QUI);
-const SITO = 'https://midi-player.multiutility.space', PROVA = 'https://synth.multiutility.space/', CODICE = 'https://github.com/mawlll/midi-player';
+const SITO = 'https://midi-player.multiutility.space', PROVA = '/app/', CODICE = 'https://github.com/mawlll/midi-player';
 const MOTORE = ['motore.wasm', 'motore.js', 'voce.js', 'pixel.js', 'prova.mid'];
 const BASE = { it: '/', en: '/en/' }, ALTRA = { it: 'en', en: 'it' };
 // Le poche parole che servono solo ai pulsanti e al registro delle versioni.
@@ -158,6 +158,7 @@ const OTTAVA = `<svg class="tastiera" width="100%" height="200" aria-hidden="tru
 const [a, b] = [T.it, T.en]; if (a.pagine.length !== b.pagine.length) throw new Error('italiano e inglese hanno pagine diverse');
 rmSync(FUORI, { recursive: true, force: true }); mkdirSync(new URL('en/', FUORI), { recursive: true }); mkdirSync(new URL('motore/', FUORI));
 cpSync(FONTI, FUORI, { recursive: true, filter: f => !/\.md$/.test(f) });
+cpSync(WEB, new URL('app/', FUORI), { recursive: true }); // il programma intero, così com'è
 for (const f of MOTORE) cpSync(new URL(f, WEB), new URL(`motore/${f}`, FUORI));
 // Un cambio in rullo.js deve arrivare anche a chi ha già avvio.js in memoria.
 writeFileSync(new URL('avvio.js', FUORI), readFileSync(new URL('avvio.js', FONTI), 'utf8').replace("'./rullo.js'", `'.${fonte('rullo.js')}'`));
