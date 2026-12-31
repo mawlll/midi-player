@@ -2,7 +2,7 @@
 export const ERRORI = { 1: 'Non è un file MIDI, VGM, GBS o NSF.', 2: 'File troncato: manca una parte.', 3: 'Formato MIDI 2 non gestito.',
   4: 'Divisione del tempo non valida.', 5: 'File rovinato: evento non valido.', 6: 'File troppo grande.', 7: 'Nessuna nota nel file.',
   8: 'Questo VGM viene da una macchina non gestita: qui si aprono Game Boy, NES, Master System e Mega Drive.',
-  9: 'File GBS o NSF rovinato, o brano inesistente.', 10: 'Il programma dentro il file si è bloccato su questo brano.' };
+  9: 'File GBS o NSF rovinato, o brano inesistente.', 10: 'Il programma dentro il file si è bloccato su questo brano.', 12: 'Questo NSF usa una cartuccia non gestita.' };
 export const MAX = 16777216;
 // Usato anche nel filo audio (voce.js ne ha una copia minima).
 export async function caricaMotore() {
@@ -19,15 +19,15 @@ export async function caricaMotore() {
     if (!dati.length) return { errore: ERRORI[1] };
     if (dati.length > MAX) return { errore: ERRORI[6] };
     try {
-      const p = riserva(dati.length), q = riserva(40);
+      const p = riserva(dati.length), q = riserva(44);
       new Uint8Array(e.memory.buffer, p, dati.length).set(dati);
-      const k = e.sy_mot_apri(p, dati.length, brano, secondi, q, 10);
-      const s = new Uint32Array(e.memory.buffer, q, 10).slice();
-      e.blood_free(p, dati.length); e.blood_free(q, 40);
+      const k = e.sy_mot_apri(p, dati.length, brano, secondi, q, 11);
+      const s = new Uint32Array(e.memory.buffer, q, 11).slice();
+      e.blood_free(p, dati.length); e.blood_free(q, 44);
       if (!k) return { errore: ERRORI[s[0]] || 'Errore sconosciuto.', codice: s[0], brani: s[7], primo: s[8] };
       if (h) e.sy_mot_chiudi(h);
       h = k; n = s[2];
-      return { n, vgm: s[4] >= 9, gbs: s[4] === 10, nsf: s[4] === 11, macchina: s[9], brani: s[7], primo: s[8], registri: s[4] >= 10 ? registri() : null, durata: s[5] / 1000, note: note(), battute: leggi(e.sy_mot_battute, s[6]), canali: canali() };
+      return { n, vgm: s[4] >= 9, gbs: s[4] === 10, nsf: s[4] === 11, macchina: s[9], avvisi: s[10], brani: s[7], primo: s[8], registri: s[4] >= 10 ? registri() : null, durata: s[5] / 1000, note: note(), battute: leggi(e.sy_mot_battute, s[6]), canali: canali() };
     } catch (x) { nuovo(); return { caduto: true, errore: 'Brano rovinato: il motore si è fermato.\u0000 ' + x.message }; }
   }
   // 8 numeri per nota: inizio, durata, tasto, forza, canale, parte, duty (255 ignoto), 1 se batteria.

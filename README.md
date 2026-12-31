@@ -37,7 +37,7 @@ The `web` folder is a plain static site, so any web server can host it. Outside 
 | `.mid`, `.midi` | Formats 0 and 1, tempo and time signature changes, up to 200,000 notes |
 | `.vgm`, `.vgz` | Register logs from Game Boy, NES, Master System, Game Gear and Mega Drive, played by emulated sound chips |
 | `.gbs` | Game Boy music programs, run on an emulated processor. You choose the song and how long to play it |
-| `.nsf` | NES music programs, run on an emulated processor, without the extra sound chips some cartridges had |
+| `.nsf` | NES music programs, run on an emulated processor, without the extra sound chips some cartridges had. Famicom Disk System files do not open |
 
 ## Playing along
 

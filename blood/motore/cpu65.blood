@@ -111,6 +111,24 @@ pub fn Cpu65.scrivi(mut c: Cpu65, a: u32, v: u32) {
     }
 }
 
+/// Il programma è su un salto a sé stesso: da lì non esce più, e aspettare non è lavoro.
+pub fn Cpu65.fermo(c: Cpu65) -> bool {
+    if c.pc < 0x8000 || c.pc > 0xFFFD { return false }
+    let k = c.finestre[((c.pc - 0x8000) / 4096).to_u64()] * 4096 + (c.pc % 4096).to_u64()
+    // Un'istruzione a cavallo di due banchi non vale il disturbo.
+    if c.pc % 4096 > 4093 || k + 2 >= c.rom.len() { return false }
+    let op = c.rom[k].to_u32()
+    if op == 0x4C { return c.rom[k + 1].to_u32() + c.rom[k + 2].to_u32() * 256 == c.pc }
+    if (op & 31) != 16 || c.rom[k + 1] != 0xFE { return false }
+    let b = match op >> 6 {
+        0 => FN6
+        1 => FV6
+        2 => FC6
+        _ => FZ6
+    }
+    ((c.p & b) != 0) == ((op & 32) != 0)
+}
+
 priv fn Cpu65.prendi(mut c: Cpu65) -> u32 {
     let k = c.pc
     c.pc = (k + 1) & 0xFFFF

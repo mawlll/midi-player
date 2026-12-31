@@ -19,6 +19,13 @@ pub struct Psg {
     acc: f32 = 0.0
     out: f32 = 0.0
     inneschi: [u32; 4] = [0; 4]
+    /// Canali accesi a sinistra (bit alti) e a destra: solo Game Gear.
+    lati: u8 = 255
+    /// Voci e tamburi campionati: tono fermo e volume riscritto di continuo.
+    ora: f64 = 0.0
+    raffica: [u32; 3] = [0; 3]
+    ultima: [f64; 3] = [-1.0; 3]
+    media: [f32; 3] = [0.0; 3]
 }
 
 pub fn Psg.scrivi(mut a: Psg, v: u8) {
@@ -30,7 +37,12 @@ pub fn Psg.scrivi(mut a: Psg, v: u8) {
     let basso = v & 15
     if a.volume_scelto {
         // Un salto in su del volume è una nota ribattuta.
-        if a.att[i] > basso + 2 { a.inneschi[i] = (a.inneschi[i] + 1) % 1_000_000_000 }
+        if a.att[i] > basso + 2 && (i == 3 || a.t[i] > 1) { a.inneschi[i] = (a.inneschi[i] + 1) % 1_000_000_000 }
+        if i < 3 && a.t[i] < 2 && a.att[i] != basso {
+            a.raffica[i] = if a.ora - a.ultima[i] < 0.005 { std.num.min(a.raffica[i] + 1, 1000) } else { 1 }
+            if a.raffica[i] == 16 { a.inneschi[i] = (a.inneschi[i] + 1) % 1_000_000_000 }
+            a.ultima[i] = a.ora
+        }
         a.att[i] = basso
     } else if i == 3 {
         a.t[3] = (basso & 7).to_u32()
@@ -59,11 +71,22 @@ pub fn Psg.hz(a: Psg, i: u64) -> f32 {
 
 pub fn Psg.volume(a: Psg, i: u64) -> u8 { 15 - a.att[i] }
 
-pub fn Psg.udibile(a: Psg, i: u64) -> bool { a.att[i] < 15 && (i == 3 || (a.t[i] > 1 && a.hz(i) < 12000.0)) }
+priv fn Psg.collegato(a: Psg, i: u64) -> bool { ((a.lati >> i.to_u8()) & 17) != 0 }
+
+/// Il canale sta suonando un campione attraverso il volume.
+pub fn Psg.parla(a: Psg, i: u64) -> bool { i < 3 && a.t[i] < 2 && a.raffica[i] >= 16 && a.ora - a.ultima[i] < 0.02 && a.collegato(i) }
+
+pub fn Psg.udibile(a: Psg, i: u64) -> bool { a.collegato(i) && a.att[i] < 15 && (i == 3 || (a.t[i] > 1 && a.hz(i) < 12000.0)) }
 
 pub fn Psg.campione(mut a: Psg, i: u64) -> f32 {
-    if !a.udibile(i) { return 0.0 }
     let v = SCALINI[a.att[i].to_u64()]
+    if i < 3 && (a.t[i] < 2 || a.hz(i) >= 12000.0) {
+        // Uscita ferma in alto, o troppo rapida per sentirla: resta il livello, tolta la parte costante.
+        let x = if !a.collegato(i) { 0.0 } else if a.t[i] < 2 { 2.0 * v } else { v }
+        a.media[i] += (x - a.media[i]) * 0.0008
+        return x - a.media[i]
+    }
+    if !a.udibile(i) { return 0.0 }
     if i < 3 { return a.osc[i].step_pulse(a.hz(i), .Duty50) * v }
     a.acc += (a.passi() / 48000.0).to_f32()
     if a.acc >= 1.0 {
