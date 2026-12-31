@@ -70,6 +70,8 @@ pub struct Motore {
     sbagliate: u32 = 0
     /// Studio a mani separate: 0 no, 1 suono la destra, 2 la sinistra. Soglia 0 = divisione automatica.
     mani: u8 = 0
+    /// Canale che dà il suono ai tasti quando non si studia: nel gioco, quello scelto.
+    tocca: u8 = 0
     soglia: u8 = 0
     metronomo: bool = false
     colpo: u64 = 0
@@ -369,7 +371,7 @@ pub fn Motore.tasto(mut m: Motore, k: u8, forza: u8, giu: bool) {
         for i in 0..VOCI { if m.voci[i].mano && m.voci[i].tasto == k { m.voci[i].rilascio = true } }
         return
     }
-    let c: u64 = 0
+    let c = m.tocca.to_u64()
     for i in 0..CANALI {
         if m.studio[i] {
             c = i
@@ -642,7 +644,8 @@ pub fn mot_battute(h: u64, mut out: [f64]) -> u32 {
 /// Comandi: 1 suona, 2 vai a, 3 velocità, 4 duty, 5 muto, 6 inizio ripetizione, 7 fine ripetizione,
 /// 8 volume, 9 studia, 10 ottava libera, 11 canale di una parte, 12 volume canale, 13 azzera punti,
 /// 14 timbro, 15 numero di canali (0 = automatico), 16 insieme di suoni (vedi timbri.blood),
-/// 17 mani separate, 18 tasto che divide le mani, 19 metronomo, 20 conto iniziale, 21 tracce dei canali.
+/// 17 mani separate, 18 tasto che divide le mani, 19 metronomo, 20 conto iniziale, 21 tracce dei canali,
+/// 22 canale che dà il suono ai tasti quando non si studia.
 @export("sy_mot_set")
 pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
     if !(v > -1.0e9 && v < 1.0e9) { return 0 }
@@ -730,6 +733,7 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
             m.disegna = si
             if si { m.tracce = Vec.filled(CANALI * TRACCIA, 0.0) }
         }
+        22 if k == 0 => m.tocca = std.num.clamp(v, 0.0, 15.0).to_u8()
         _ => ok = 0
     }
     let _ = std.hot.try_box_put<Motore>(h, move m)

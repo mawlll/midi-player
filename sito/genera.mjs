@@ -161,7 +161,9 @@ cpSync(FONTI, FUORI, { recursive: true, filter: f => !/\.md$/.test(f) });
 cpSync(WEB, new URL('app/', FUORI), { recursive: true }); // il programma, com'è in web/ ma in versione di prova
 { // Solo brani inclusi, niente file e niente dispositivi. Il bottone Installa porta alla pagina giusta per lingua, e l'impronta in sw.js dice ai browser che la pagina è un'altra.
   const via = (['it', 'en']).map(l => BASE[l] + T[l].pagine.find(p => ['installazione', 'install'].includes(p.slug)).slug).join(' '), app = new URL('app/', FUORI), cambia = (f, a, b) => { const s = readFileSync(new URL(f, app), 'utf8'); if (s.split(a).length !== 2) throw new Error(`${f}: ${a} non trovato`); writeFileSync(new URL(f, app), s.replace(a, b)); };
-  cambia('index.html', '<html ', `<html data-demo="${via}" `); cambia('sw.js', "', CASSA", `-prova-${createHash('sha256').update(via).digest('hex').slice(0, 6)}', CASSA`);
+  cambia('index.html', '<html ', `<html data-demo="${via}" `); // Spenti già nella pagina, non solo dallo script: finché il programma si carica non si deve poter scegliere un file.
+  const h = readFileSync(new URL('index.html', app), 'utf8'), spenta = h.replace(/<label ([^>]*for="?file"?)/, '<label hidden $1').replace(/<input ([^>]*id="?file"?)/, '<input hidden disabled $1').replace(/<button ([^>]*id="?usb"?)/, '<button hidden $1'); if (spenta.length !== h.length + 7 + 16 + 7) throw new Error('index.html: comandi da spegnere non trovati'); writeFileSync(new URL('index.html', app), spenta);
+  cambia('sw.js', "', CASSA", `-prova-${createHash('sha256').update(via).digest('hex').slice(0, 6)}', CASSA`);
 }
 for (const f of MOTORE) cpSync(new URL(f, WEB), new URL(`motore/${f}`, FUORI));
 // Un cambio in rullo.js deve arrivare anche a chi ha già avvio.js in memoria.

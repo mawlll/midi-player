@@ -1,10 +1,12 @@
 // Gioco: il brano va avanti da solo e si misura di quanto ogni tasto premuto è lontano dalla sua nota. Tempi in secondi veri, non di brano.
 // Voti: quanto lontano si può essere, in secondi, e quanti punti vale. Il livello allarga o stringe.
 export const VOTI = [['perfetto', .045, 100], ['ottimo', .09, 80], ['buono', .14, 60], ['sufficiente', .2, 40]], LIVELLI = [1.5, 1, .65];
+// Lo stesso tasto scritto da due canali nello stesso istante si preme una volta sola: vale una nota.
+const fuse = note => { const u = new Map(); return note.map(([t, k]) => ({ t, k, voto: '' })).sort((a, b) => a.t - b.t).filter(x => { const si = !(x.t - u.get(x.k) < .04); if (si) u.set(x.k, x.t); return si; }); };
 // `note`: [istante nel brano, tasto]. `velocita`: 1 = normale. `ottave`: vale il tasto giusto in qualsiasi ottava.
 export function partita(note, { livello = 1, velocita = 1, ottave = false } = {}) {
   const soglie = VOTI.map(([nome, s, punti]) => ({ nome, s: s * LIVELLI[livello] + 1e-9, punti })), larga = soglie.at(-1).s, v = velocita, uguale = (a, b) => ottave ? (a - b) % 12 === 0 : a === b;
-  const l = note.map(([t, k]) => ({ t, k, voto: '' })).sort((a, b) => a.t - b.t), n = { perfetto: 0, ottimo: 0, buono: 0, sufficiente: 0, mancata: 0, vuoto: 0 };
+  const l = fuse(note), n = { perfetto: 0, ottimo: 0, buono: 0, sufficiente: 0, mancata: 0, vuoto: 0 };
   let primo = 0, serie = 0, migliore = 0, scarti = 0, punti = 0;
   const segna = (x, voto, p = 0) => { if (x) x.voto = voto; n[voto]++; punti += p; if (p) migliore = Math.max(migliore, ++serie); else serie = 0; };
   // Le note passate da troppo tempo sono perse.

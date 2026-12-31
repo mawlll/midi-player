@@ -52,6 +52,7 @@ function audio() {
       if (data.guasto) { console.error(data.guasto); smetti(); vuole = false; suona = false; ult = { t: 0, s: new Float64Array(11) }; ult.s[0] = -1.5; const spesso = performance.now() - guasto < 5000; guasto = performance.now();
         $('#esito').textContent = T(spesso ? 'Il motore continua a fermarsi su questo brano: aprine un altro.' : 'Il motore si è fermato: brano riaperto da capo.'); if (!spesso) carica(); bottoni(); return; }
       if (data.id !== giroBrano) return; // stato ancora in viaggio del brano di prima
+      if (gioco && data.salto === gioco.salto && data.s[1] === 1) gioco.via = true; // il brano è ripartito davvero: gli stati di prima del salto non contano
       segnaProgressi(data.s); if (data.s[3] && !ult.s[3]) vuole = false; ult = data; suona = data.s[1] === 1;
     };
     voce.connect(c.destination); ctx = c; carica();
@@ -288,7 +289,7 @@ const DEMO = document.documentElement.dataset.demo;
 if (DEMO !== undefined) { $('#file').disabled = $('#file').hidden = $('label[for=file]').hidden = $('#usb').hidden = $('#aiutoFile').hidden = true; $('#aiutoDemo').hidden = $('#installa').hidden = false; }
 // Due indirizzi separati da uno spazio: italiano e inglese.
 const versoInstalla = () => { if (DEMO !== undefined) { const v = DEMO.split(' '); $('#installa').href = (lingua() === 'en' && v[1]) || v[0] || '/'; } }; versoInstalla();
-$('#file').onchange = e => { const f = e.target.files[0]; if (f) daFile(f); e.target.value = ''; };
+$('#file').onchange = e => { const f = e.target.files[0]; if (f && DEMO === undefined) daFile(f); e.target.value = ''; };
 const daFile = f => apri(f.name, async () => { if (f.size > MAX) throw new Error('File troppo grande.'); return new Uint8Array(await f.arrayBuffer()); });
 $('#esempi').onchange = e => { const v = e.target.value; if (v) prova(v); e.target.value = ''; e.target.blur(); };
 let demo = null; const NOMI_DEMO = { 'prova.mid': 'Quattro canali', 'prova.vgm': 'Registri Game Boy', 'prova.gbs': 'Programma Game Boy', 'prova-nes.vgm': 'Registri NES', 'prova-sms.vgm': 'Registri Master System', 'prova-md.vgm': 'Registri Mega Drive', 'prova.nsf': 'Programma NES' }; const prova = v => apri(T(NOMI_DEMO[v]), async () => { const r = await fetch(v); if (!r.ok) throw new Error(T('brano non trovato')); return new Uint8Array(await r.arrayBuffer()); });
@@ -403,7 +404,7 @@ function onde16(alto) {
 }
 function loSpartito(alto, pos) {
   if (!brano.spartito) {
-    const n = brano.note, m = brano.musica, l = [], solo = studio.some(Boolean); for (let i = 0; i < brano.n; i++) if (!n[i * 8 + 7] && (!solo || studio[n[i * 8 + 4]])) l.push({ q: m[i * 3], d: m[i * 3 + 1], k: n[i * 8 + 2], mano: solo ? 0 : m[i * 3 + 2] });
+    const n = brano.note, m = brano.musica, l = [], solo = studio.some(Boolean); for (let i = 0; i < brano.n; i++) if (!n[i * 8 + 7] && (gioco ? gioco.mie.has(i) : !solo || studio[n[i * 8 + 4]])) l.push({ q: m[i * 3], d: m[i * 3 + 1], k: n[i * 8 + 2], mano: solo ? 0 : m[i * 3 + 2] });
     brano.spartito = componi(l, brano.misure, brano.chiave ?? armatura(l.map(x => x.k)));
     const o = (brano.n - 1) * 8; brano.tempi = tempi([...brano.misure.map(b => [b[0], b[1]]), ...Array.from({ length: brano.n }, (_, i) => [n[i * 8], m[i * 3]])], m[(brano.n - 1) * 3 + 1] > 0 ? n[o + 1] / m[(brano.n - 1) * 3 + 1] : 0);
   }
@@ -411,7 +412,7 @@ function loSpartito(alto, pos) {
 }
 
 // ---- gioco ----
-let gioco = null; // { p: la partita, mie: note da suonare, via: il brano è ripartito davvero, lampi: ultimo voto di ogni tasto }
+let salti = 0, gioco = null; // { p: la partita, mie: note da suonare, via: il brano è ripartito davvero, lampi: ultimo voto di ogni tasto }
 const VOTI = { perfetto: { c: '#57e08a', n: 'Perfetto' }, ottimo: { c: '#b5e65a', n: 'Ottimo' }, buono: { c: '#ffd34d', n: 'Buono' }, sufficiente: { c: '#ffb347', n: 'Sufficiente' }, vuoto: { c: '#ff8a7d', n: 'A vuoto' }, mancata: { c: '#ff8a7d', n: 'Mancata' }, riprova: { c: '#ff8a7d', n: 'Da riprovare' } };
 // Le tracce sono i canali con una melodia; in un MIDI anche le due mani, che però non si possono zittire da sole.
 const dellaTraccia = x => { const n = brano.note, l = []; for (let i = 0; i < brano.n; i++) { const o = i * 8; if (!n[o + 7] && (x[0] === 'm' ? brano.lato(i) === +x.slice(1) : n[o + 4] === +x.slice(1))) l.push(i); } return l; };
@@ -438,22 +439,23 @@ function apriGioco(fatta = null) {
 const chiudiGioco = () => { $('#giocoScelta').hidden = true; };
 $('#gioca').onclick = () => { if (gioco) { smetti(); play(false); } else if ($('#giocoScelta').hidden) { if (vuole) play(false); apriGioco(); } else chiudiGioco(); };
 $('#giocoChiudi').onclick = chiudiGioco; $('#giocoVia').onclick = () => inizia();
+// Con una mano sola le note vengono da più canali: i tasti prendono il suono di quello che ne ha di più.
+const piuUsato = l => { const c = new Array(16).fill(0); for (const i of l) c[brano.note[i * 8 + 4]]++; return c.indexOf(Math.max(...c)); };
 async function inizia() {
   const x = $('#giocoTraccia').value, l = dellaTraccia(x), n = brano.note, livello = +$('#giocoLivello').value, velocita = $('#velocita').value / 100, ottave = $('#giocoOttave').checked; if (!l.length) return;
-  smetti(); chiudiGioco(); tuttiSu(); allenamento = null; ripeti = null; $('#mani').value = '0'; studio.fill(false); if (!usb) $('#base').value = basi(l)[0]; pannelli();
+  smetti(); chiudiGioco(); tuttiSu(); allenamento = null; ripeti = null; $('#mani').value = '0'; studio.fill(false); brano.spartito = null; if (!usb) $('#base').value = basi(l)[0]; pannelli();
   const c = x[0] === 'c' ? +x.slice(1) : -1, zitto = c >= 0 && !$('#giocoGuida').checked && !muto[c];
-  const io = gioco = { p: partita(l.map(i => [n[i * 8], n[i * 8 + 2]]), { livello, velocita, ottave }), mie: new Set(l), via: false, lampi: new Map(), zitto: zitto ? c : -1, voto: '', chi: [impronta(dati), gbs?.k ?? 0, numero, x, livello, velocita, +ottave].join('.') };
+  const io = gioco = { p: partita(l.map(i => [n[i * 8], n[i * 8 + 2]]), { livello, velocita, ottave }), mie: new Set(l), via: false, salto: ++salti, lampi: new Map(), zitto: zitto ? c : -1, voto: '', chi: [impronta(new Uint8Array(Float64Array.from(l.flatMap(i => [n[i * 8], n[i * 8 + 2]])).buffer)), livello, velocita, +ottave].join('.') };
   vista(n[l[0] * 8 + 2]); conti(); bottoni(); $('#giocoConto').hidden = false; contoGioco();
   try { await audio(); } catch { if (gioco === io) smetti(); return; } if (gioco !== io) return;
-  manda([7, 0, 0], [6, 0, 0], [17, 0, 0], ...studio.map((_, i) => [9, i, 0]), [13, 0, 0], ...(zitto ? [[5, c, 1]] : [])); vai(-1.5); await play(true);
+  manda([7, 0, 0], [6, 0, 0], [17, 0, 0], ...studio.map((_, i) => [9, i, 0]), [13, 0, 0], [22, 0, c >= 0 ? c : piuUsato(l)], ...(zitto ? [[5, c, 1]] : [])); voce.port.postMessage({ set: [], salto: io.salto }); vai(-1.5); await play(true);
 }
 // Finisce la partita, senza risultato, e rimette il volume della traccia.
-function smetti() { if (!gioco) return; const z = gioco.zitto; gioco = null; if (z >= 0) manda([5, z, muto[z] ? 1 : 0]); $('#giocoConto').hidden = true; bottoni(); }
+function smetti() { if (!gioco) return; const z = gioco.zitto; gioco = null; if (brano) brano.spartito = null; manda([22, 0, 0]); if (z >= 0) manda([5, z, muto[z] ? 1 : 0]); $('#giocoConto').hidden = true; bottoni(); }
 function contoGioco() { const c = gioco.p.conto; scriviSe($('#giocoConto'), T('Punti {0}, serie {1}', c.punti, gioco.p.serie) + (gioco.voto && '. ' + T(VOTI[gioco.voto].n))); $('#giocoConto').style.color = gioco.voto ? VOTI[gioco.voto].c : ''; }
 function giudica(k) { const r = gioco.p.premi(k, adesso()); gioco.voto = r.voto; gioco.lampi.set(k, { voto: r.voto, t: performance.now() }); contoGioco(); }
 function segui(pos) {
-  // Subito dopo l'inizio possono arrivare posizioni di prima: si conta da quando il brano è davvero ripartito.
-  if (!gioco.via) { if (suona && pos < 0) gioco.via = true; else return; }
+  if (!gioco.via) return;
   if (gioco.p.avanza(pos)) { gioco.voto = 'mancata'; contoGioco(); }
   const x = gioco.p.prossima; if (x && +$('#vista').value && (x.k < da || x.k >= a) && x.t - pos < 1.5 && ![...diti.values()].some(k => k >= 0)) vista(x.k);
   if (pos < gioco.p.fine && !ult.s[3]) return;

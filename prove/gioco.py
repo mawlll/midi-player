@@ -25,7 +25,13 @@ with sync_playwright() as p:
     g.goto(U); g.wait_for_selector('#gioca:enabled'); g.click('#play'); g.wait_for_timeout(1500); a = pos(); g.wait_for_timeout(500); FERMO = nome == 'firefox' and pos() == a; g.click('#play')
     g.click('#gioca'); vero(g.is_visible('#giocoScelta') and g.locator('#giocoTraccia option').count() >= 3, 'scelta della traccia: ' + ' | '.join(g.locator('#giocoTraccia option').all_inner_texts())); foto('scelta')
     g.select_option('#giocoTraccia', 'c1'); vero(g.is_checked('#giocoOttave') and '41 note su 46' in testo('#giocoTasti'), testo('#giocoTasti')); g.click('#giocoVia'); g.wait_for_selector('#giocoConto'); vero(testo('#gioca') == 'Smetti' and g.is_disabled('#barra') and g.is_disabled('#velocita') and g.is_hidden('#giocoScelta'), 'partita: barra e velocità ferme')
+    # Lo spartito mostra la traccia in gioco, non quella studiata prima.
+    g.click('#gioca'); g.wait_for_selector('#giocoConto', state='hidden'); g.select_option('#modo', '2'); g.click('#gioca'); g.click('#giocoVia'); g.wait_for_timeout(700); foto('spartito'); vero(not err, 'partita in vista Spartito'); g.select_option('#modo', '0')
     if not FERMO:
+        # Da capo più volte di fila mentre suona: nessuna nota segnata mancata per sbaglio.
+        g.wait_for_timeout(3000); male = 0
+        for _ in range(12): g.click('#capo'); g.wait_for_timeout(250); male += 'Mancata' in testo('#giocoConto'); g.wait_for_timeout(1900)
+        vero(male == 0, f'Da capo 12 volte: partita ripulita ogni volta ({male} sbagliate)'); g.click('#capo'); g.wait_for_timeout(200); g.evaluate('window.__via=false')
         x = g.evaluate(ROBOT, [1, 0, 25]); foto('partita') if g.is_visible('#giocoConto') else None
         g.wait_for_selector('#giocoEsito', timeout=20000); v = voci(); foto('esito'); pr = int(v['Precisione'][:-1]); vero(x[0] == x[1] == 46 and pr >= 85 and v['Note prese'] == '46/46', f"giocatore a tempo: {testo('#giocoPunti')}, {v}")
         g.wait_for_timeout(300); vero(testo('#play') == 'Suona' and testo('#gioca') == 'Gioca' and g.is_enabled('#barra'), 'alla fine il brano si ferma e i comandi tornano')

@@ -133,7 +133,7 @@ const it = {
     {
       slug: 'privacy', menu: 'Privacy', titolo: 'Dove finiscono i tuoi dati', sotto: 'I brani restano nel browser. I server vedono solo le richieste delle pagine',
       sezioni: [
-        { titolo: 'I tuoi brani', testo: ['I file che apri vengono letti ed eseguiti dentro il browser. Non vengono inviati: il server del programma accetta solo richieste di lettura e non ha un posto dove riceverli.', 'Vale anche per quello che registri e per i WAV: escono dal browser solo quando li salvi.'] },
+        { titolo: 'I tuoi brani', testo: ['I file che apri vengono letti ed eseguiti dentro il browser. Non vengono inviati: il server del programma riceve soltanto la password di accesso e non ha un posto dove ricevere brani.', 'Vale anche per quello che registri e per i WAV: escono dal browser solo quando li salvi.'] },
         { titolo: 'Che cosa resta nel tuo browser', testo: ['Si cancella tutto dai dati dei siti, nelle impostazioni del browser.'], elenco: [
           ['Nel programma', 'La lingua, i tasti del computer che hai scelto, i progressi degli ultimi 100 brani e i primati del gioco. Per riconoscere un brano si salva un codice ricavato dal file, non il file né il suo nome. C’è anche una copia della pagina, per usarla senza rete.'],
           ['In questo sito', 'La scelta fra tema chiaro e scuro.'],
@@ -299,9 +299,9 @@ const en = {
     {
       slug: 'privacy', menu: 'Privacy', titolo: 'Where your data goes', sotto: 'Your songs stay in the browser. The servers see only the page requests',
       sezioni: [
-        { titolo: 'Your songs', testo: ['The files you open are read and played inside the browser. They are not sent anywhere: the program’s server accepts read requests only and has nowhere to receive them.', 'The same goes for your recordings and WAV files: they leave the browser only when you save them.'] },
+        { titolo: 'Your songs', testo: ['The files you open are read and played inside the browser. They are not sent anywhere: the program’s server only receives the sign-in password and has nowhere to receive songs.', 'The same goes for your recordings and WAV files: they leave the browser only when you save them.'] },
         { titolo: 'What stays in your browser', testo: ['You can delete all of it from the site data in your browser settings.'], elenco: [
-          ['In the program', 'The language, the computer keys you chose your progress on the last 100 songs and your game records. To recognise a song it stores a code worked out from the file, not the file or its name. There is also a copy of the page, for offline use.'],
+          ['In the program', 'The language, the computer keys you chose, your progress on the last 100 songs and your game records. To recognise a song it stores a code worked out from the file, not the file or its name. There is also a copy of the page, for offline use.'],
           ['On this site', 'Your choice of light or dark theme.'],
         ] },
         { titolo: 'Cookies and analytics', testo: ['The site and the trial in the browser set no cookies. The installed program uses two, only to remember that you signed in with the password. No visitor analytics and nothing loaded from other domains.'] },

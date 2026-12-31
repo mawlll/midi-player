@@ -3,7 +3,7 @@
 <meta name="theme-color" content="#000"><title>MIDI Player</title><link rel="stylesheet" href="stile.css"><link rel="icon" href="icona.svg"><link rel="manifest" href="manifesto.webmanifest"><link rel="apple-touch-icon" href="icona-192.png"></head>
 <body>
 <header><h1 id="titolo">MIDI Player</h1>
-<div class="apri"><label class="bot" for="file">Apri<span class="lungo">&nbsp;<span>MIDI, VGM, GBS o NSF</span></span></label><input type="file" id="file" accept=".mid,.midi,.vgm,.vgz,.gbs,.nsf">
+<div class="apri"><label hidden class="bot" for="file">Apri<span class="lungo">&nbsp;<span>MIDI, VGM, GBS o NSF</span></span></label><input hidden disabled type="file" id="file" accept=".mid,.midi,.vgm,.vgz,.gbs,.nsf">
 <a id="installa" class="bot" hidden>Installa</a>
 <select id="esempi" aria-label="Brani di prova"><option value="">Brani di prova</option><option value="prova.mid">Quattro canali (MIDI)</option><option value="prova.vgm">Registri Game Boy (VGM)</option><option value="prova.gbs">Programma Game Boy (GBS)</option><option value="prova-nes.vgm">Registri NES (VGM)</option><option value="prova-sms.vgm">Registri Master System (VGM)</option><option value="prova-md.vgm">Registri Mega Drive (VGM)</option><option value="prova.nsf">Programma NES (NSF)</option></select></div></header>
 <p id="esito" role="status">Carico il motore.</p>
@@ -20,7 +20,7 @@
 <label>Volume <input type="range" id="volume" min="0" max="1" step="0.01" value="0.8"></label></div>
 <p id="nastro" class="riga" hidden><span id="nastroTesto"></span> <button id="nastroSalva">Salva</button> <button id="nastroApri">Riascolta</button></p>
 <div class="riga"><label>Vista <select id="modo"><option value="0">Cascata</option><option value="1">Canali</option><option value="2">Spartito</option></select></label><label id="quiMani">Mani <select id="mani"><option value="0">Non divise</option><option value="1">Suono destra</option><option value="2">Suono sinistra</option></select></label><label>Suoni <select id="suoni"></select></label><label>Tasti <select id="vista"><option value="0">Tutti</option><option value="1">1 ottava</option><option value="2">2 ottave</option><option value="3">3 ottave</option></select></label><label>Velocità <select id="velocita"><option>25</option><option>50</option><option>75</option><option selected>100</option><option>125</option><option>150</option></select></label>
-<button id="usb">Tastiera MIDI</button><button id="impo" aria-expanded="false" aria-controls="pannello">Impostazioni</button></div>
+<button hidden id="usb">Tastiera MIDI</button><button id="impo" aria-expanded="false" aria-controls="pannello">Impostazioni</button></div>
 <div id="pannello" hidden>
 <div class="riga"><label class="spunta"><input type="checkbox" id="metro"> Metronomo</label><label class="spunta"><input type="checkbox" id="conto"> Una battuta a vuoto prima di partire</label></div>
 <div class="riga"><label>Scritte <select id="scritte"><option value="0">Nessuna</option><option value="1">Nomi delle note</option><option value="2">Dita suggerite</option><option value="3">Nomi e dita</option></select></label><label id="quiSoglia">Dividi le mani a <select id="soglia"></select></label><label>Lingua <select id="lingua"><option value="it">Italiano</option><option value="en">English</option></select></label><button id="wav">Salva in WAV</button></div>

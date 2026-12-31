@@ -1,17 +1,17 @@
 // Accesso con utente e password. Al primo avvio valgono admin e changeme, solo dal computer dove gira il programma, e solo per scegliere la password vera.
 // Nel file resta l'impronta scrypt, mai la password. Password dimenticata: cancellare il file e riavviare. ACCESSO=no toglie il blocco.
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isIP } from 'node:net';
 const UTENTE = 'admin', PRIMA = 'changeme', MINIMO = 12, MASSIMO = 200, COOKIE = 'midi_player', SEGNO = 'midi_player_accesso';
 const GIORNO = 86400e3, DURATA = 30 * GIORNO, FINESTRA = 15 * 60e3, BLOCCO = 30 * 60e3, ERRORI = 10, CORPO = 4096;
 const TESTI = {
-  it: { lingua: 'it', entra: 'Entra', utente: 'Utente', password: 'Password', primo: 'Primo avvio: utente admin, password changeme. Subito dopo scegli la tua.', sbagliata: 'Utente o password non corretti.', troppi: 'Troppi tentativi. Riprova più tardi.',
+  it: { lingua: 'it', entra: 'Entra', utente: 'Utente', password: 'Password', primo: 'Primo avvio: utente admin, password changeme. Subito dopo scegli la tua.', sbagliata: 'Utente o password non corretti.', troppi: 'Troppi tentativi. Riprova più tardi.', altrove: 'Richiesta arrivata da un altro indirizzo. Se c’è un proxy davanti, deve passare l’intestazione Host originale.',
     scegli: 'Scegli la password', perche: `Almeno ${MINIMO} caratteri. Quella di partenza smette di valere.`, attuale: 'Password attuale', nuova: 'Password nuova', ripeti: 'Ripeti la password nuova', salva: 'Salva', torna: 'Torna al programma', cambia: 'Cambia la password', esceAltri: `Almeno ${MINIMO} caratteri. Gli altri dispositivi collegati dovranno rientrare.`,
     corta: `Servono da ${MINIMO} a ${MASSIMO} caratteri.`, facile: 'Questa password è troppo facile da indovinare.', diverse: 'Le due password nuove non sono uguali.', uguale: 'È uguale a quella attuale.', attualeNo: 'La password attuale non è corretta.', disco: 'Password non salvata: il programma non riesce a scrivere nella sua cartella dei dati.',
     chiuso: 'Programma non ancora pronto', chiusoPerche: 'Prima va scelta la password, dal computer dove gira il programma o dalla sua rete di casa, scrivendo l’indirizzo in numeri: per esempio http://192.168.1.20:8097.' },
-  en: { lingua: 'en', entra: 'Sign in', utente: 'User', password: 'Password', primo: 'First start: user admin, password changeme. You choose your own right after.', sbagliata: 'Wrong user or password.', troppi: 'Too many attempts. Try again later.',
+  en: { lingua: 'en', entra: 'Sign in', utente: 'User', password: 'Password', primo: 'First start: user admin, password changeme. You choose your own right after.', sbagliata: 'Wrong user or password.', troppi: 'Too many attempts. Try again later.', altrove: 'The request came from another address. If there is a proxy in front, it must pass on the original Host header.',
     scegli: 'Choose the password', perche: `At least ${MINIMO} characters. The starting one stops working.`, attuale: 'Current password', nuova: 'New password', ripeti: 'Repeat the new password', salva: 'Save', torna: 'Back to the program', cambia: 'Change the password', esceAltri: `At least ${MINIMO} characters. Other signed-in devices will have to sign in again.`,
     corta: `Use ${MINIMO} to ${MASSIMO} characters.`, facile: 'This password is too easy to guess.', diverse: 'The two new passwords do not match.', uguale: 'It is the same as the current one.', attualeNo: 'The current password is not correct.', disco: 'Password not saved: the program cannot write to its data folder.',
     chiuso: 'Program not ready yet', chiusoPerche: 'The password must be chosen first, from the computer running the program or from its home network, with the address in numbers: for example http://192.168.1.20:8097.' },
@@ -37,11 +37,15 @@ export function chi(ip) { ip = String(ip).replace(/^::ffff:(?=\d+\.)/i, ''); if 
 const rete = k => k.endsWith('::/64') ? k.split(':').slice(0, 3).join(':') + '::/48' : '';
 
 export function accesso({ file, h, segna, memoria = 20000, adesso = Date.now }) {
-  let dati = null;
-  try { const d = JSON.parse(readFileSync(file, 'utf8')); for (const [k, n] of [['sale', 16], ['impronta', 32], ['chiave', 32]]) if (typeof d[k] !== 'string' || Buffer.from(d[k], 'base64url').length !== n) throw new Error('campo ' + k); dati = { ...d, uscite: d.uscite && typeof d.uscite === 'object' ? d.uscite : {} }; }
+  let dati = null, visto = '';
+  // Il file si rilegge se è cambiato: due copie accese sulla stessa cartella devono avere la stessa password. Se manca o è rovinato resta quella nota.
+  const segno = () => { try { const s = statSync(file, { bigint: true }); return `${s.mtimeNs}.${s.size}.${s.ino}`; } catch { return ''; } };
+  const leggi = () => { const s = segno(), d = JSON.parse(readFileSync(file, 'utf8')); for (const [k, n] of [['sale', 16], ['impronta', 32], ['chiave', 32]]) if (typeof d[k] !== 'string' || Buffer.from(d[k], 'base64url').length !== n) throw new Error('campo ' + k); visto = s; dati = { ...d, uscite: d.uscite && typeof d.uscite === 'object' ? d.uscite : {} }; };
+  try { leggi(); }
   catch (x) { if (x.code !== 'ENOENT') throw new Error(`accesso: ${file} non leggibile (${x.code || x.message}). Per ripartire da admin e changeme va cancellato.`); }
+  const rileggi = () => { const s = segno(); if (!s || s === visto) return; try { leggi(); chiave = Buffer.from(dati.chiave, 'base64url'); } catch (x) { visto = s; console.error('accesso: file non riletto:', x.code || x.message); } };
   let chiave = dati ? Buffer.from(dati.chiave, 'base64url') : randomBytes(32), inCoda = 0, coda = Promise.resolve(), cambio = false;
-  const scrivi = d => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file + '.nuovo', JSON.stringify(d) + '\n', { mode: 0o600 }); renameSync(file + '.nuovo', file); };
+  const scrivi = d => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file + '.nuovo', JSON.stringify(d) + '\n', { mode: 0o600 }); renameSync(file + '.nuovo', file); visto = segno(); };
   // Un calcolo per volta: tante richieste insieme non riempiono la memoria.
   const calcola = (p, sale, posti = 8) => { if (inCoda >= posti) return Promise.reject(Object.assign(new Error('coda piena'), { coda: true })); inCoda++; const r = coda.then(() => impronta(p, sale)); coda = r.catch(() => {}).then(() => { inCoda--; }); return r; };
   const giusta = async (q, u, p) => { const k = await calcola(p, dati ? Buffer.from(dati.sale, 'base64url') : Buffer.alloc(16), diCasa(q) ? 12 : 8), a = uguali(u, UTENTE); return (dati ? timingSafeEqual(k, Buffer.from(dati.impronta, 'base64url')) : uguali(p, PRIMA)) && a; };
@@ -81,15 +85,15 @@ export function accesso({ file, h, segna, memoria = 20000, adesso = Date.now }) 
   const scelta = (q, r, s, errore, stato = 200) => pagina(q, r, stato, t => { const c = s.tipo === 'c', nuova = ` minlength="${MINIMO}"`;
     return `<h2>${c ? t.scegli : t.cambia}</h2>${male(t, errore)}<p>${c ? t.perche : t.esceAltri}</p><form method="post" action="/password"><input type="text" name="utente" value="${UTENTE}" autocomplete="username" hidden>${c ? '' : campo('attuale', t.attuale, 'password', 'current-password')}${campo('nuova', t.nuova, 'password', 'new-password', nuova)}${campo('ripeti', t.ripeti, 'password', 'new-password', nuova)}<button>${t.salva}</button></form>${c ? '' : `<a href="/">${t.torna}</a>`}`; });
   const vai = (q, r, dove, cookie) => r.writeHead(303, { ...h, 'Cache-Control': 'no-store', Location: dove, ...(cookie && { 'Set-Cookie': cookie }) }).end();
-  // Una richiesta di modifica deve partire da questa stessa pagina.
-  function estranea(q) { const s = q.headers['sec-fetch-site']; if (s) return s !== 'same-origin'; const o = q.headers.origin; if (o === undefined) return false; try { return new URL(o).host !== (q.headers['x-forwarded-host'] || q.headers.host); } catch { return true; } }
+  // Una richiesta di modifica deve partire da questa stessa pagina. Un intermediario può togliere la porta da Host: allora conta il solo nome.
+  function estranea(q) { const s = q.headers['sec-fetch-site']; if (s) return s !== 'same-origin'; const o = q.headers.origin; if (o === undefined) return false; try { const u = new URL(o), h = q.headers['x-forwarded-host'] || q.headers.host || ''; return (/:\d+$/.test(h) ? u.host : u.hostname) !== h; } catch { return true; } }
   const corpo = q => new Promise(f => { const p = []; let n = 0; q.on('data', d => { n += d.length; if (n <= CORPO) p.push(d); else { q.pause(); f(null); } }); q.on('end', () => f(new URLSearchParams(Buffer.concat(p).toString('utf8')))); q.on('error', () => f(null)); q.on('close', () => f(null)); });
 
   // Vero se la risposta è già partita; altrimenti chi chiama ha un accesso valido e il server va avanti.
   async function guardia(q, r, ip) {
-    const via = q.url.split('?')[0], s = sessione(q), k = chi(ip);
+    rileggi(); const via = q.url.split('?')[0], s = sessione(q), k = chi(ip);
     if (q.method === 'POST' && ['/entra', '/password', '/esci'].includes(via)) {
-      if (estranea(q)) { segna(ip, 'origine_estranea', q); login(q, r, null, 403); return true; }
+      if (estranea(q)) { segna(ip, 'origine_estranea', q); login(q, r, 'altrove', 403); return true; }
       if (via !== '/entra' && !s) { login(q, r); return true; }
       if (via === '/esci') { if (dati) { const t = adesso(), u = Object.fromEntries(Object.entries(dati.uscite).filter(([, f]) => f > t)); u[s.id] = t + DURATA; dati.uscite = u; try { scrivi(dati); } catch (x) { console.error('accesso: uscita non scritta:', x.code); } } vai(q, r, '/', spegni(q)); return true; }
       const c = await corpo(q); if (!c) { login(q, r, null, 413, { Connection: 'close' }); return true; }
@@ -122,6 +126,7 @@ export function accesso({ file, h, segna, memoria = 20000, adesso = Date.now }) 
     if (cambio) return scelta(q, r, s, 'troppi', 429); cambio = true;
     try {
       const sale = randomBytes(16), d = { versione: 1, sale: sale.toString('base64url'), impronta: (await calcola(n, sale, 12)).toString('base64url'), chiave: randomBytes(32).toString('base64url'), uscite: {} };
+      rileggi(); if (s.tipo === 'c' && dati) return login(q, r);
       try { scrivi(d); } catch (x) { console.error('accesso: password non salvata in', file, x.code); return scelta(q, r, s, 'disco', 500); }
       dati = d; chiave = Buffer.from(d.chiave, 'base64url'); // chi era dentro con la password vecchia esce
       vai(q, r, '/', biscotti(q, 'p', randomBytes(16).toString('base64url')));

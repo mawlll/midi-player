@@ -157,6 +157,7 @@ for (const f of programma.filter((f) => f !== 'sw.js')) ok(viste.get('/app/' + f
   const r = viste.get('/app/'), csp = r.h['content-security-policy'] || '';
   ok(/midi=\(\)/.test(r.h['permissions-policy'] || ''), '/app/: è una prova, le tastiere MIDI vanno vietate');
   const [, v] = r.testo.match(/<html data-demo="([^"]+)"/) || []; ok(v && v.split(' ').length === 2 && v.split(' ').every((x) => pagine.has(x)), '/app/: manca la versione di prova o il link per installare');
+  ok(/<input hidden disabled [^>]*id="?file/.test(r.testo) && /<button hidden [^>]*id="?usb/.test(r.testo), '/app/: file e tastiera MIDI vanno spenti già nella pagina');
   ok(viste.get('/app/sw.js')?.testo.replace(/-prova-[0-9a-f]{6}'/, "'") === readFileSync(new URL('sw.js', WEB), 'utf8') && /-prova-/.test(viste.get('/app/sw.js').testo), '/app/sw.js: impronta della versione di prova assente');
   ok(/manifest-src 'self'/.test(csp) && /worker-src 'self'/.test(csp), '/app/: manifesto o uso senza rete vietati');
   ok(/noindex/.test(r.h['x-robots-tag'] || ''), '/app/: manca noindex');
