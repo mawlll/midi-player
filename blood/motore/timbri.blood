@@ -367,7 +367,7 @@ pub fn Suono.regola(mut s: Suono, r: Ricetta, liv: f32, tasto: u8, forza: f32) {
     // Le note alte hanno meno armoniche, altrimenti supererebbero metà del campionamento.
     let rap = std.num.max(r.r1, r.r2 * r.c2)
     s.tetto = std.num.clamp((20000.0 / hz - r.c2) / rap - 1.0, 0.0, 8.0)
-    if r.tipo < 2 && r.taglio > 0.0 { s.lk = filtro(std.num.max(r.taglio * hz, 700.0)) }
+    if r.tipo != 2 && r.tipo != 5 && r.taglio > 0.0 { s.lk = filtro(std.num.max(r.taglio * hz, 700.0)) }
     if r.tipo == 5 { s.lk = filtro(r.taglio) } else { s.r.i1 = r.i1 * (0.5 + 0.5 * forza) }
 }
 
@@ -457,12 +457,17 @@ pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32
     }
     if s.r.soffio > 0.0 {
         s.n1 += (s.caso() - s.n1) * 0.35
-        x += s.n1 * s.r.soffio
+        // Su una corda il soffio si spegne con lei.
+        x += s.n1 * s.r.soffio * (if s.r.tipo == 2 { std.num.min(s.env2 * 4.0, 1.0) } else { 1.0 })
     }
     if s.lk < 1.0 {
         s.lp1 += (x - s.lp1) * s.lk
         s.lp2 += (s.lp1 - s.lp2) * s.lk
         x = s.lp2
+    } else {
+        // Pronto a partire da qui se il filtro si accende a nota tenuta.
+        s.lp1 = x
+        s.lp2 = x
     }
     if s.r.trem > 0.0 { x = x * (1.0 - s.r.trem * (0.5 + 0.5 * seno(s.lfo))) }
     x * s.env * s.liv

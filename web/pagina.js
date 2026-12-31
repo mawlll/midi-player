@@ -178,7 +178,7 @@ function pannelli() {
   $('#canali').scrollLeft = era;
 }
 // Dopo un cambio di canali o timbri si rilegge tutto dal motore.
-function rileggi(r) { smetti(); $('#giocoScelta').hidden = true; brano.note = r.note; canali = r.canali; organizza(); studio.forEach((x, k) => { if (x && (!brano.melodia[k] || batte(canali[k].timbro))) { studio[k] = false; manda([9, k, 0]); } }); pannelli(); parti(); }
+function rileggi(r) { smetti(); $('#giocoScelta').hidden = true; brano.note = r.note; canali = r.canali; organizza(); studio.forEach((x, k) => { if (x && (!brano.melodia[k] || batte(canali[k].timbro))) { studio[k] = false; manda([9, k, 0]); } }); pannelli(); parti(); if (!$('#editor').hidden) mettiVoci(); }
 function parti() {
   $('#quanti').hidden = $('#quiMani').hidden = $('#quiSoglia').hidden = brano.vgm;
   $('#parti').replaceChildren(...(brano.vgm && !suoni.reg ? [] : [
@@ -203,6 +203,7 @@ function tastiera() {
   let b = 0; for (let k = da; k < a; k++) if (!NERO(k)) b++;
   const l = W / b; let x = 0;
   for (let k = da; k < a; k++) if (NERO(k)) tasti[k] = { x: x - l * .3, l: l * .6, n: true }; else { tasti[k] = { x, l, n: false }; x += l; }
+  posizioneEditor();
 }
 const primaDi = (lista, t) => { const n = brano.note; let lo = 0, hi = lista.length; while (lo < hi) { const m = (lo + hi) >> 1; if (n[lista[m] * 8] < t) lo = m + 1; else hi = m; } return lo; };
 let attive = [];
@@ -371,7 +372,7 @@ $('#usb').onclick = async () => {
   m.onstatechange = collega; collega(); audio().then(() => ctx.resume()).catch(() => {});
 };
 
-if (matchMedia('(max-width:600px), (max-height:600px)').matches) $('#pannello').prepend(crea('div', { className: 'riga' }, $('#volume').parentElement, $('#usb'), $('#registra'), $('#ripeti'), $('#velocita').parentElement, $('#quiMani')));
+if (matchMedia('(max-width:600px), (max-height:600px)').matches) { $('#gioca').after($('#apriEditor')); $('#pannello').prepend(crea('div', { className: 'riga' }, $('#volume').parentElement, $('#usb'), $('#registra'), $('#ripeti'), $('#velocita').parentElement, $('#quiMani'))); }
 
 // ---- mani, metronomo, scritte ----
 $('#soglia').append(crea('option', { value: 0, textContent: T('Automatico') }), ...Array.from({ length: 49 }, (_, i) => crea('option', { value: 36 + i, textContent: nomeTasto(36 + i) })));
@@ -489,7 +490,24 @@ $('#wav').onclick = async e => {
 // Ogni comando arriva subito al motore, anche a nota tenuta. Le note suonate mentre l'editor è aperto usano il suono che si sta facendo.
 let passi = [], daInviare = 0, mandati = null, frase = [];
 const detta = s => { $('#editorDetto').textContent = s; }, suono = () => suoniMiei[aperto];
-function conserva() { if (!Fatti.scrivi(suoniMiei)) detta(T('Suoni non conservati: memoria del browser piena o vietata. Salvali su file.')); }
+// Si scrive solo il posto toccato, sopra quello che c'è adesso: un'altra scheda può averne aggiunti.
+let visti = Fatti.scritti(), conservati = true; const NON = 'Suoni non conservati: memoria del browser piena o vietata. Salvali su file.';
+function conserva(i = aperto) {
+  if (daInviare) { cancelAnimationFrame(daInviare); daInviare = 0; if (suono()) inviaOra(); } // il volume calcolato va scritto già aggiornato
+  allinea(i); const l = Fatti.scritti() ? Fatti.leggi() : suoniMiei.slice(); if (i >= 0) l[i] = suoniMiei[i];
+  conservati = Fatti.scrivi(l); if (conservati) visti = Fatti.scritti(); else detta(T(NON));
+}
+// Prende i suoni cambiati da un'altra scheda, tranne il posto che si sta scrivendo qui.
+function allinea(tranne = -1) {
+  const ora = Fatti.scritti(); if (!ora || !visti || !conservati) return; const l = Fatti.leggi(), nuovi = ora.flatMap((x, i) => i !== tranne && x !== visti[i] ? [i] : []); visti = ora; if (!nuovi.length) return;
+  for (const i of nuovi) { passi = passi.filter(x => x[0] !== i); if (l[i]) { suoniMiei[i] = l[i]; formeMie[i] = undefined; manda(...setDi(i)); } else togli(i); }
+  if (!suono()) { zittisci(); aperto = suoniMiei.findIndex(Boolean); } if (nuovi.includes(aperto)) mandati = null;
+  if ($('#editor').hidden) { if (brano) { pannelli(); parti(); } } else { mostraEditor(true); if (nuovi.includes(aperto) || !suono()) saluta(); }
+}
+// Il posto si libera; i canali che usavano quel suono passano al pianoforte.
+function togli(i) { const v = Fatti.MIO + i; let r = null; canali.forEach((c, k) => { if (c.timbro === v) { manda([14, k, 20]); r = motore.cambia(14, k, 20); } }); suoniMiei[i] = null; formeMie[i] = undefined; if (r) rileggi(r); }
+const saluta = () => detta(suono() ? T('I tasti suonano questo suono: provalo mentre lo cambi.') : T('Scegli da quale suono partire.'));
+addEventListener('storage', e => { if (e.key === 'suoni') allinea(); });
 function segnaPasso() { passi.push([aperto, suono().p.slice()]); if (passi.length > 60) passi.shift(); $('#annullaSuono').disabled = false; }
 // Al motore va solo quello che è cambiato, al massimo una volta per fotogramma.
 function invia() { daInviare ||= requestAnimationFrame(() => { daInviare = 0; if (suono()) inviaOra(); }); }
@@ -521,27 +539,33 @@ function mostraEditor(intero = false) {
 }
 // I canali che possono cambiare suono: con i registri originali di una console nessuno.
 function mettiVoci() { const libero = brano && !(brano.vgm && !suoni.reg); $('#mettiSuono').hidden = !brano; $('#mettiSuono').disabled = !libero; $('#mettiSuono').replaceChildren(crea('option', { value: '', textContent: T(libero ? 'Usalo su…' : 'Suono originale: cambia Suoni') }), ...(libero ? canali.flatMap((c, i) => batte(c.timbro) ? [] : [crea('option', { value: i, textContent: nomeCanale(i) + (c.timbro === Fatti.MIO + aperto ? ' ✓' : '') })]) : [])); }
-function posizioneEditor() { const e = $('#editor'); if (e.hidden) return; const r = tela.getBoundingClientRect(), y = r.bottom - hT / D - 8; e.style.maxHeight = Math.max(200, y - 8) + 'px'; }
-function apriEditor() { chiudiGioco(); if (!suono()) aperto = suoniMiei.findIndex(Boolean); $('#editor').hidden = false; $('#apriEditor').setAttribute('aria-pressed', true); detta(suono() ? T('I tasti suonano questo suono: provalo mentre lo cambi.') : T('Scegli da quale suono partire.')); mandati = null; mostraEditor(); posizioneEditor(); $('#editorTitolo').focus({ preventScroll: true }); }
+function posizioneEditor() { const e = $('#editor'); if (e.hidden) return; const r = tela.getBoundingClientRect(), y = r.bottom - hT / D - 8; e.style.maxHeight = Math.max(120, y - 8) + 'px'; }
+function apriEditor() { chiudiGioco(); if (!suono()) aperto = suoniMiei.findIndex(Boolean); $('#editor').hidden = false; $('#apriEditor').setAttribute('aria-pressed', true); saluta(); mandati = null; mostraEditor(); posizioneEditor(); $('#editorTitolo').focus({ preventScroll: true }); }
 function chiudiEditor() { if ($('#editor').hidden) return; zittisci(); $('#editor').hidden = true; $('#apriEditor').setAttribute('aria-pressed', false); manda([24, 0, 0]); }
-function aggiungi(nome, p) { const i = suoniMiei.indexOf(null); if (i < 0) { detta(T('Hai già {0} suoni: eliminane uno.', Fatti.POSTI)); return false; } suoniMiei[i] = { nome: Fatti.nomePulito(nome), p }; aperto = i; mandati = null; detta(T('I tasti suonano questo suono: provalo mentre lo cambi.')); mostraEditor(true); conserva(); return true; }
+function aggiungi(nome, p) { allinea(); const i = suoniMiei.indexOf(null); if (i < 0) { detta(T('Hai già {0} suoni: eliminane uno.', Fatti.POSTI)); return false; } suoniMiei[i] = { nome: Fatti.nomePulito(nome), p }; aperto = i; mandati = null; saluta(); mostraEditor(true); conserva(); return true; }
 // Una frase breve, che non entra né nella registrazione né nei punti.
-const zittisci = () => { for (const [x, k] of frase) { clearTimeout(x); if (k >= 0) voce?.port.postMessage({ tasto: k, giu: false, forza: 1 }); } frase = []; };
-async function ascolta() { zittisci(); await audio(); await ctx.resume(); if ($('#editor').hidden) return; const nota = (k, a, b) => { frase.push([setTimeout(() => voce.port.postMessage({ tasto: k, giu: true, forza: 100 }), a), k], [setTimeout(() => voce.port.postMessage({ tasto: k, giu: false, forza: 1 }), b), -1]); }; [60, 64, 67].forEach((k, i) => nota(k, i * 220, i * 220 + 200)); for (const k of [48, 60, 64, 67, 72]) nota(k, 700, 1700); }
+const saggio = (k, giu) => { manda([25, 0, 1]); voce?.port.postMessage({ tasto: k, giu, forza: 100 }); manda([25, 0, 0]); };
+const zittisci = () => { for (const [x, k] of frase) { clearTimeout(x); if (k >= 0) saggio(k, false); } frase = []; };
+async function ascolta() { zittisci(); await audio(); await ctx.resume(); if ($('#editor').hidden) return; const nota = (k, a, b) => { frase.push([setTimeout(() => saggio(k, true), a), k], [setTimeout(() => saggio(k, false), b), -1]); }; [60, 64, 67].forEach((k, i) => nota(k, i * 220, i * 220 + 200)); for (const k of [48, 60, 64, 67, 72]) nota(k, 700, 1700); }
 const cambiaTutto = p => { segnaPasso(); const v = suono().p; p.forEach((x, i) => { v[i] = x; }); comandiSuono(); inviaOra(); conserva(); };
 $('#apriEditor').onclick = () => $('#editor').hidden ? apriEditor() : chiudiEditor(); $('#editorChiudi').onclick = chiudiEditor;
 $('#mioSuono').onchange = e => { aperto = +e.target.value; mandati = null; mostraEditor(); };
-$('#nuovoSuono').onchange = e => { const t = +e.target.value; if (!e.target.value) return; const p = motore.ricetta(t); p[18] ||= p[14] ? 5.3 : .7; p[23] = 1; aggiungi(nomeTimbro(t), p); };
+// Menu che fanno subito qualcosa: con le frecce si scorre soltanto, si conferma con Invio.
+function menu(s, fai) {
+  let tasti = false; s.onpointerdown = s.onfocus = () => { tasti = false; }; s.onblur = () => { if (tasti) { tasti = false; s.value = ''; } };
+  s.onkeydown = e => { if (e.key === 'Enter' && tasti && s.value) { e.preventDefault(); tasti = false; fai(+s.value); } else if (!e.ctrlKey && !e.metaKey && e.key !== 'Tab') tasti = true; };
+  s.onchange = () => { if (!s.value) return; if (tasti) detta(T('Premi Invio per confermare: {0}.', s.selectedOptions[0].textContent)); else fai(+s.value); };
+}
+menu($('#nuovoSuono'), t => { const p = motore.ricetta(t); p[18] ||= p[14] ? 5.3 : .7; p[23] = 1; aggiungi(nomeTimbro(t), p); });
 $('#nomeSuono').onchange = e => { suono().nome = Fatti.nomePulito(e.target.value); mostraEditor(true); conserva(); };
-$('#mettiSuono').onchange = e => { const i = +e.target.value, v = Fatti.MIO + aperto; if (e.target.value === '') return; manda([14, i, v]); rileggi(motore.cambia(14, i, v)); mettiVoci(); detta(T('{0} adesso suona così.', nomeCanale(i))); };
+menu($('#mettiSuono'), i => { const v = Fatti.MIO + aperto; manda([14, i, v]); rileggi(motore.cambia(14, i, v)); if (canali[i]?.timbro === v) detta(T('{0} adesso suona così.', nomeCanale(i))); });
 $('#tipoSuono').onchange = e => { const t = +e.target.value, m = motore.ricetta(Fatti.MODELLO[t]), p = suono().p.slice(); for (const k of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17]) p[k] = m[k]; p[0] = t; cambiaTutto(p); };
 $('#formaSuono').onchange = e => { const p = suono().p.slice(); p[1] = +e.target.value; cambiaTutto(p); };
 $('#provaSuono').onclick = ascolta; $('#casoSuono').onclick = () => { cambiaTutto(Fatti.aCaso()); ascolta(); };
 $('#annullaSuono').onclick = () => { const i = passi.findLastIndex(x => x[0] === aperto); if (i < 0) return; const [[, p]] = passi.splice(i, 1), v = suono().p; p.forEach((x, k) => { v[k] = x; }); comandiSuono(); inviaOra(); conserva(); $('#annullaSuono').disabled = !passi.some(x => x[0] === aperto); };
 $('#copiaSuono').onclick = () => { aggiungi(T('{0}, copia', nomeMio(aperto)), suono().p.slice()); };
 $('#viaSuono').onclick = () => {
-  if (!confirm(T('Eliminare «{0}»? Non si può annullare.', nomeMio(aperto)))) return; zittisci(); const v = Fatti.MIO + aperto; passi = passi.filter(x => x[0] !== aperto);
-  let r = null; canali.forEach((c, i) => { if (c.timbro === v) { manda([14, i, 20]); r = motore.cambia(14, i, 20); } }); suoniMiei[aperto] = null; formeMie[aperto] = undefined; if (r) rileggi(r); aperto = suoniMiei.findIndex(Boolean); mandati = null; mostraEditor(true); conserva();
+  if (!confirm(T('Eliminare «{0}»? Non si può annullare.', nomeMio(aperto)))) return; zittisci(); const i = aperto; passi = passi.filter(x => x[0] !== i); togli(i); aperto = suoniMiei.findIndex(Boolean); mandati = null; mostraEditor(true); saluta(); conserva(i);
 };
 $('#ondePronte').append(...Object.entries(Fatti.ONDE).map(([n, f]) => { const b = crea('button', {}, T(n)); b.dataset.onda = n; b.onclick = () => { const p = suono().p.slice(); Fatti.punti(f).forEach((x, k) => { p[32 + k] = x; }); cambiaTutto(p); }; return b; }));
 { // L'onda si disegna trascinando; fra due punti lontani si riempie in linea retta.
@@ -552,7 +576,7 @@ $('#ondePronte').append(...Object.entries(Fatti.ONDE).map(([n, f]) => { const b 
 $('#salvaSuono').onclick = () => salvaFile((nomeMio(aperto).replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'suono') + '.json', [Fatti.inFile([suono()])], 'application/json');
 $('#fileSuono').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || DEMO !== undefined) return;
-  try { if (f.size > 262144) throw new Error('File troppo grande.'); const l = Fatti.daTesto(await f.text()); let n = 0; for (const s of l) if (aggiungi(s.nome, s.p)) n++; if (n) detta(n === l.length ? T('Suoni aggiunti: {0}.', n) : T('Suoni aggiunti: {0} su {1}, non c\'è altro posto.', n, l.length)); } catch (x) { detta(T(x.message)); }
+  try { if (f.size > 262144) throw new Error('File troppo grande.'); const l = Fatti.daTesto(await f.text()); let n = 0; for (const s of l) if (aggiungi(s.nome, s.p)) n++; if (n) detta((n === l.length ? T('Suoni aggiunti: {0}.', n) : T('Suoni aggiunti: {0} su {1}, non c\'è altro posto.', n, l.length)) + (conservati ? '' : ' ' + T(NON))); } catch (x) { detta(T(x.message)); }
 };
 addEventListener('resize', () => { posizioneEditor(); disegnaSuono(); });
 

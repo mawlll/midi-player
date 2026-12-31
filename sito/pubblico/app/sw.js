@@ -1,6 +1,6 @@
 // Per usare la pagina anche senza rete. Ogni versione ha la sua cassa, riempita per intero: mai file di due versioni insieme.
 // VERSIONE è l'impronta dei file di questa cartella: la scrive `node prove/versione.mjs`.
-const VERSIONE = '63e62a657a9bd24c-prova-a29e1b', CASSA = 'midi-player-' + VERSIONE;
+const VERSIONE = '90b03f493a25c230-prova-a29e1b', CASSA = 'midi-player-' + VERSIONE;
 const FILE = ['./', 'stile.css', 'pagina.js', 'motore.js', 'motore.wasm', 'voce.js', 'pixel.js', 'registra.js', 'dita.js', 'progressi.js', 'gioco.js', 'suoni.js', 'spartito.js', 'lingua.js', 'manifesto.webmanifest', 'icona.svg', 'icona-192.png', 'icona-512.png', 'icona-piena.png', 'prova.mid', 'prova.vgm', 'prova.gbs', 'prova.nsf', 'prova-nes.vgm', 'prova-sms.vgm', 'prova-md.vgm'];
 const riempi = () => caches.open(CASSA).then(c => c.addAll(FILE.map(f => new Request(f, { cache: 'reload' })))).catch(async x => { await caches.delete(CASSA); throw x; });
 // Una cassa svuotata mentre un'altra scheda era aperta si riempie di nuovo, ma solo se il sito ha ancora questa versione.

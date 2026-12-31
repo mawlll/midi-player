@@ -47,10 +47,10 @@ export async function caricaMotore() {
     const p = x.blood_alloc(dati.length, 16) >>> 0, q = x.blood_alloc(48, 16) >>> 0, N = 4096, b = x.blood_alloc(N * 4, 16) >>> 0; if (!p || !q || !b) throw new Error('Memoria finita.');
     new Uint8Array(x.memory.buffer, p, dati.length).set(dati); const k = x.sy_mot_apri(p, dati.length, 0, 180, q, 10); if (!k) throw new Error('Errore sconosciuto.');
     for (const s of set) x.sy_mot_set(k, ...s); x.sy_mot_set(k, 2, 0, 0); x.sy_mot_set(k, 1, 0, 1);
-    const pezzi = [], tetto = Math.ceil((secondi + 2) * 48000 / N); let coda = 12, ultima = performance.now(), tot = 0;
+    const pezzi = [], tetto = Math.ceil((secondi + 5) * 48000 / N); let coda = 12, ultima = performance.now(), tot = 0;
     for (let i = 0; i < tetto && coda > 0; i++) {
       x.sy_mot_rendi(k, b, N); const f = new Float32Array(x.memory.buffer, b, N), o = new Int16Array(N); for (let j = 0; j < N; j++) o[j] = Math.max(-1, Math.min(1, f[j])) * 32767; pezzi.push(o); tot += N;
-      if (i * N / 48000 > secondi + .3) coda--;
+      if (i * N / 48000 > secondi + .3) coda = coda > 1 || o.every(v => Math.abs(v) < 4) ? coda - 1 : 1; // un rilascio lungo si sente fino in fondo
       if (performance.now() - ultima > 30) { avanza(Math.min(99, Math.round(100 * i * N / 48000 / secondi))); await new Promise(r => setTimeout(r)); ultima = performance.now(); }
     }
     return { pezzi, campioni: tot };

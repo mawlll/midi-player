@@ -9,7 +9,7 @@ button,select,.bot{font:inherit;color:#fff;background:#232d38;border:1px solid #
 select{max-width:46vw}button:disabled{opacity:.45;cursor:default}
 button[aria-pressed=true],button[aria-expanded=true]{background:#e9edf2;color:#10151b;border-color:#e9edf2}
 .forte{background:#1f6fd6;border-color:#1f6fd6;min-width:84px;justify-content:center}
-:focus-visible,#file:focus-visible+*{outline:2px solid #ffd34d;outline-offset:2px}
+:focus-visible,#file:focus-visible+*,#fileSuono:focus-visible+*{outline:2px solid #ffd34d;outline-offset:2px}
 @media(hover:hover){button:enabled:not([aria-pressed=true]):hover,.bot:hover{border-color:#9fb2c8}}
 #canali{display:flex;gap:2px;flex:none;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
 .can{flex:1 0 86px;padding:8px 6px;text-align:center}.can h2{font-size:13px;font-weight:500;margin:0 0 4px;color:#ffffffd0}.molti .can{flex-basis:132px}.molti .can canvas{height:64px}.can canvas{display:block;width:100%;height:92px}.can.spento canvas{opacity:.3}
@@ -36,8 +36,9 @@ footer{flex:0 1 auto;min-height:0;background:var(--piano);padding:8px 12px;overf
 #giocoScelta #giocoPunti{font-size:22px;line-height:1.2;color:#fff}#giocoVoci{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin:0 0 12px}#giocoVoci div{display:flex;justify-content:space-between}#giocoVoci dd{margin:0;font-variant-numeric:tabular-nums}
 #editor{position:fixed;right:8px;top:8px;width:min(420px,calc(100% - 16px));overflow:auto;overscroll-behavior:contain;padding:12px 16px 16px;background:#151b22;border:1px solid #46566b;border-radius:8px;z-index:6}
 #editor .capo{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}#editor h2{margin:0;font-size:18px;outline:0}#editor h3{margin:16px 0 4px;font-size:14px;font-weight:600;color:#a9b5c3}#editor .riga label:not(.bot){display:flex;align-items:center;gap:8px}#editor select{max-width:220px}#editor .riga>select{flex:1 1 130px;min-width:0}#editor p{margin:0 0 8px;color:#a9b5c3}#editor p:empty{display:none}
-#nomeSuono{font:inherit;color:#fff;background:#0b0f14;border:1px solid #46566b;border-radius:4px;min-height:40px;padding:0 10px;width:170px}#fileSuono{position:absolute;opacity:0;width:1px;height:1px}
+#nomeSuono{font:inherit;font-size:16px;color:#fff;background:#0b0f14;border:1px solid #46566b;border-radius:4px;min-height:40px;padding:0 10px;width:170px}#editorDentro+.riga{margin-top:8px}#fileSuono{position:absolute;opacity:0;width:1px;height:1px}
 .tele{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}.tele canvas{width:100%;height:96px;background:#0b0f14;border-radius:4px}.tele canvas.disegna{cursor:crosshair;touch-action:none;outline:1px solid #ffd34d}
 #comandi label{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:baseline}#comandi input{grid-column:1/3;width:100%;margin:0}#comandi output{font-variant-numeric:tabular-nums;color:#a9b5c3;font-size:14px}
+@media(max-height:480px){body:has(#editor:not([hidden])) footer{display:none}}
 @media(max-width:600px){#editor{padding:8px 12px 12px}.tele canvas{height:72px}}
 @media(min-width:900px){#editor:has(#editorDentro:not([hidden])){width:min(840px,calc(100% - 16px))}#editorDentro{display:grid;grid-template-rows:auto 1fr;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:0 24px}#editorDentro>.riga{grid-column:1;align-self:start;margin-top:12px}#comandi>h3:first-child{margin-top:0}#comandi{grid-column:2;grid-row:1/3}.tele canvas{height:120px}}

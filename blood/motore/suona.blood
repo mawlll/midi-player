@@ -47,6 +47,8 @@ pub struct Motore {
     miei: [Ricetta; 16] = [Ricetta {}; 16]
     disegni: [[f32; 32]; 16] = [[0.0; 32]; 16]
     prova: u8 = 0
+    /// Nota di prova dell'editor: si sente ma non conta nello studio.
+    saggio: bool = false
     /// Memoria delle corde pizzicate, un posto per voce.
     corde: Vec<f32>
     /// Insieme di suoni scelto; con i registri del Game Boy, 0 = circuito originale.
@@ -389,7 +391,7 @@ pub fn Motore.tasto(mut m: Motore, k: u8, forza: u8, giu: bool) {
     if m.mani > 0 { c = m.canale_mano() }
     let t = if m.prova > 0 { m.prova } else if tamburi(m.timbro[c]) { 0 } else { m.timbro[c] }
     accendi(mut m, c, t, k, forza, SEMPRE, true)
-    if !m.suona || !m.gruppo { return }
+    if !m.suona || !m.gruppo || m.saggio { return }
     let trovato: u64 = 128
     if m.pos >= m.gruppo_t - ANTICIPO * std.num.max(m.vel, 0.25) - 0.0001 {
         for j in 0..128 {
@@ -765,6 +767,7 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
             if !m.ritocca(k / 64, k % 64, v) { ok = 0 }
         }
         24 => m.prova = std.num.clamp(v, 0.0, 61.0).to_u8()
+        25 => m.saggio = v > 0.0
         22 if k == 0 => m.tocca = std.num.clamp(v, 0.0, 15.0).to_u8()
         _ => ok = 0
     }

@@ -53,7 +53,7 @@ const it = {
           ['Mouse e dita', 'Sulla tastiera disegnata in fondo allo schermo.'],
         ] },
         { titolo: 'Suoni', testo: ['Dieci serie: Game Boy, NES, Master System, Mega Drive, Commodore 64, Super Nintendo, PC Engine, Atari 2600, sala giochi e strumenti musicali. L’ultima segue gli strumenti indicati nel file MIDI.', 'Per ogni canale puoi anche scegliere uno fra 46 suoni. Sono tutti calcolati, senza registrazioni. Gli strumenti sono imitazioni: un pianoforte vero suona meglio.'] },
-        { titolo: 'Creare un suono', testo: ['Parti da uno dei 46 suoni o da uno a caso e cambialo mentre suoni: senti subito ogni modifica. Puoi anche darlo a un canale e ritoccarlo mentre il brano va avanti.'], elenco: [
+        { titolo: 'Creare un suono', testo: ['Parti da uno di 42 suoni già pronti o da uno a caso e cambialo mentre suoni: senti subito ogni modifica. Puoi anche darlo a un canale e ritoccarlo mentre il brano va avanti.'], elenco: [
           ['Cinque tipi', 'Sintesi FM, onda filtrata, corda pizzicata, onda disegnata, circuito a 8 bit.'],
           ['Onda disegnata', 'Un ciclo solo, tracciato con il dito o con il mouse.'],
           ['Tenerli', 'Fino a 16 suoni restano nel tuo browser. Puoi salvarli in un file, passarli a qualcuno e riaprirli.'],
@@ -225,7 +225,7 @@ const en = {
           ['Mouse and fingers', 'On the keyboard drawn at the bottom of the screen.'],
         ] },
         { titolo: 'Sounds', testo: ['Ten sets: Game Boy, NES, Master System, Mega Drive, Commodore 64, Super Nintendo, PC Engine, Atari 2600, arcade and musical instruments. The last one follows the instruments named in the MIDI file.', 'You can also pick one of 46 sounds for each channel. All of them are calculated, with no recordings. The instruments are imitations: a real piano sounds better.'] },
-        { titolo: 'Making a sound', testo: ['Start from one of the 46 sounds or from a random one and change it as you play: you hear every change at once. You can also give it to a channel and adjust it while the song goes on.'], elenco: [
+        { titolo: 'Making a sound', testo: ['Start from one of 42 ready-made sounds or from a random one and change it as you play: you hear every change at once. You can also give it to a channel and adjust it while the song goes on.'], elenco: [
           ['Five kinds', 'FM synthesis, filtered wave, plucked string, drawn wave, 8-bit circuit.'],
           ['Drawn wave', 'A single cycle, traced with a finger or the mouse.'],
           ['Keeping them', 'Up to 16 sounds stay in your browser. You can save them to a file, pass them on and open them again.'],

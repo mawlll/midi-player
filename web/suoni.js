@@ -39,6 +39,8 @@ export function pulisci(x) {
 export const nomePulito = s => (typeof s === 'string' ? s : '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, 30).trim();
 const POSTO = 'suoni';
 export function leggi() { try { const v = JSON.parse(localStorage.getItem(POSTO)); return Array.from({ length: POSTI }, (_, i) => Array.isArray(v) ? pulisci(v[i]) : null); } catch { return new Array(POSTI).fill(null); } }
+// Ogni posto com'è scritto adesso, per accorgersi di quello che ha cambiato un'altra scheda.
+export function scritti() { try { const v = JSON.parse(localStorage.getItem(POSTO)); return Array.from({ length: POSTI }, (_, i) => JSON.stringify(v?.[i] ?? null)); } catch { return null; } }
 export function scrivi(l) { try { localStorage.setItem(POSTO, JSON.stringify(l)); return true; } catch { return false; } }
 export const inFile = l => JSON.stringify({ formato: FORMATO, versione: 1, suoni: l.map(s => ({ nome: s.nome, p: s.p.map(tondo) })) }, null, 1) + '\n';
 export function daTesto(t) { let d; try { d = JSON.parse(t); } catch { d = null; } const l = d?.formato === FORMATO && Array.isArray(d.suoni) ? d.suoni.slice(0, POSTI).map(pulisci).filter(Boolean) : []; if (!l.length) throw new Error('Questo file non contiene suoni di MIDI Player.'); return l; }
