@@ -22,5 +22,7 @@ with sync_playwright() as p:
     pubblica(2); n.reload(); n.wait_for_timeout(3000); n.wait_for_selector('#play:enabled'); vero(stato() == ['2', '2', 1], f'chi non ha toccato niente passa alla nuova: {stato()}')
     n.click('#impo'); pubblica(3); n.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.update()).then(()=>1)'); n.wait_for_timeout(2500); s = stato(); vero(s[:2] == ['2', '2'], f'chi sta usando la pagina resta sulla sua, senza mescolanze: {s}')
     n.close(); n = b.contexts[0].new_page(); n.goto(U); n.wait_for_timeout(2500); n.wait_for_selector('#play:enabled'); s = stato(); vero(s == ['3', '3', 1], f'alla prossima apertura la nuova: {s}')
+    # Due schede: quella nuova non toglie i file a quella già in uso.
+    n.click('#impo'); pubblica(4); m = b.contexts[0].new_page(); m.goto(U); m.wait_for_timeout(2500); v = n.evaluate("fetch('lingua.js').then(r=>r.text()).then(t=>t.slice(17,18))"); vero(v == '3', f'due schede aperte: la prima tiene la sua versione ({v})'); m.close(); n.close(); n = b.contexts[0].new_page(); n.goto(U); n.wait_for_timeout(2500); n.wait_for_selector('#play:enabled'); vero(stato()[:2] == ['4', '4'], f'rimasta una scheda sola, la nuova: {stato()}')
     vero(not err, f'nessun errore: {err[:3]}'); b.close()
 srv.kill(); shutil.rmtree(D); print(nome, f'FALLITI {rossi}' if rossi else 'TUTTO VERDE'); sys.exit(rossi > 0)

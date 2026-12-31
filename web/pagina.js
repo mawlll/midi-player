@@ -283,8 +283,8 @@ const daFile = f => apri(f.name, async () => { if (f.size > MAX) throw new Error
 $('#esempi').onchange = e => { const v = e.target.value; if (v) prova(v); e.target.value = ''; e.target.blur(); };
 let demo = null; const NOMI_DEMO = { 'prova.mid': 'Quattro canali', 'prova.vgm': 'Registri Game Boy', 'prova.gbs': 'Programma Game Boy', 'prova-nes.vgm': 'Registri NES', 'prova-sms.vgm': 'Registri Master System', 'prova-md.vgm': 'Registri Mega Drive', 'prova.nsf': 'Programma NES' }; const prova = v => apri(T(NOMI_DEMO[v]), async () => { const r = await fetch(v); if (!r.ok) throw new Error(T('brano non trovato')); return new Uint8Array(await r.arrayBuffer()); });
 let sopra = 0; const posa = si => { clearTimeout(sopra); $('#posa').hidden = !si; if (si) sopra = setTimeout(posa, 400, false); };
-addEventListener('dragover', e => { e.preventDefault(); posa(true); });
-addEventListener('drop', e => { e.preventDefault(); posa(false); const f = e.dataTransfer?.files[0]; if (f) daFile(f); });
+addEventListener('dragover', e => { mosso = true; e.preventDefault(); posa(true); });
+addEventListener('drop', e => { e.preventDefault(); posa(false); const f = e.dataTransfer?.files[0]; if (f) { mosso = true; daFile(f); } });
 
 const cambiaGbs = () => { if (gbs) { const { nome, d } = gbs; apri(nome, () => d, +$('#quale').value); } };
 $('#quale').onchange = $('#quanto').onchange = cambiaGbs;

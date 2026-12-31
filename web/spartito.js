@@ -13,19 +13,30 @@ export function armatura(tasti) {
   let m = -1, r = 0; for (const sf of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) { const a = alterate(sf); let s = 0; for (let l = 0; l < 7; l++) s += c[(LETTERE[l] + a[l] + 12) % 12]; if (s > m) { m = s; r = sf; } } return r;
 }
 const VALORI = [4, 3, 2, 1.5, 1, .75, 2 / 3, .5, 1 / 3, .25, 1 / 6], VIC = 1e-3, vale = (a, b) => Math.abs(a - b) < VIC;
-const terzo = q => { const f = (q - Math.floor(q + VIC)) * 3; return f > .01 && Math.abs(f - Math.round(f)) < .01; }, DUE = 2 / 3, terzina = v => vale(v, DUE) || vale(v, 1 / 3) || vale(v, 1 / 6);
+const DUE = 2 / 3, terzina = v => vale(v, DUE) || vale(v, 1 / 3) || vale(v, 1 / 6);
+// Posizione che i sedicesimi non sanno scrivere: terzi e sesti di quarto.
+const terzo = q => { const f = (q - Math.floor(q + VIC)) * 4; return Math.abs(f - Math.round(f)) > .01; };
 const arrotonda = (q, g) => { const b = Math.floor(q + VIC); return b + Math.round((q - b) * g) / g; };
-// Ogni quarto è tutto a sedicesimi o tutto a terzine: decide chi sbaglia meno sugli attacchi.
+// Ogni quarto è tutto a sedicesimi, a terzine o a sestine: decide chi sbaglia meno sugli attacchi. Sestine solo se il resto fonde note diverse.
 function griglie(note) {
-  const e = new Map(); for (const x of note) { const b = Math.floor(x.q + VIC), s = e.get(b) ?? [0, 0]; s[0] += Math.abs(x.q - arrotonda(x.q, 4)); s[1] += Math.abs(x.q - arrotonda(x.q, 3)) + .02; e.set(b, s); }
-  return q => { const s = e.get(Math.floor(q + VIC)); return arrotonda(q, s && s[1] < s[0] ? 3 : 4); };
+  const e = new Map(); for (const x of note) { const b = Math.floor(x.q + VIC), l = e.get(b); if (l) l.push(x.q); else e.set(b, [x.q]); }
+  for (const [b, l] of e) {
+    const errore = (g, pena) => l.reduce((s, q) => s + Math.abs(q - arrotonda(q, g)) + pena, 0), a = errore(4, 0), c = errore(3, .02); let g = c < a ? 3 : 4;
+    l.sort((x, y) => x - y); if (errore(6, .03) < Math.min(a, c) && l.some((q, i) => i && q - l[i - 1] > .08 && vale(arrotonda(q, g), arrotonda(l[i - 1], g)))) g = 6; e.set(b, g);
+  }
+  return q => arrotonda(q, e.get(Math.floor(q + VIC)) ?? 4);
 }
 // Divide una durata in valori scrivibili, senza passare la stanghetta.
 function spezza(q0, q1, misure, pausa) {
   const r = []; let q = q0, guardia = 0;
   while (q1 - q > VIC && guardia++ < 400) {
     const b = misura(misure, q), fine = Math.min(q1, b ? b[1] + b[2] : q1), d = fine - q; if (d < VIC) { q = fine + VIC; continue; }
-    const f = q - Math.floor(q + VIC), v = VALORI.find(x => x <= d + VIC && (x <= 1 || f < VIC) && !(pausa && x === 3) && (x === DUE ? terzo(q) || terzo(q + x) : !terzo(q) || terzina(x))) ?? d; r.push([q, v]); q += v;
+    const quarto = Math.floor(q + VIC), sei = b && b[3] === .5 && b[2] % 1.5 === 0 && vale((q - b[1]) % 1.5, 0), strano = terzo(q) || terzo(Math.min(fine, quarto + 1));
+    const va = x => { // un pezzo non deve lasciare un resto che non si scrive
+      const p = q + x, fino = Math.floor(p + VIC); if (x > d + VIC || pausa && x === 3 || x > 1 && !vale(q, quarto) && !(sei && x === 1.5)) return false;
+      if (p <= quarto + 1 + VIC) return strano ? terzina(x) || x === .5 : !terzina(x);
+      return !terzina(x) && !terzo(q) && !terzo(p) && (vale(p, fino) || !(terzo(fine) && Math.floor(fine + VIC) === fino));
+    }, v = VALORI.find(va) ?? d; r.push([q, v]); q += v;
   } return r;
 }
 function misura(m, q) { let lo = 0, hi = m.length; while (lo < hi) { const k = (lo + hi) >> 1; if (m[k][1] <= q + VIC) lo = k + 1; else hi = k; } return m[lo - 1]; }
@@ -36,10 +47,10 @@ export function componi(note, misure, sf) {
     for (const x of mie) { const q = griglia(x.q), a = acc.get(q) ?? { q, fine: 0, k: new Set() }; a.k.add(x.k); a.fine = Math.max(a.fine, griglia(x.q + x.d)); acc.set(q, a); }
     const l = [...acc.values()].sort((a, b) => a.q - b.q), segni = []; let ora = 0; const ultimo = misure.at(-1), fine = ultimo ? ultimo[1] + ultimo[2] : 0;
     const pausa = (a, b) => { // una battuta tutta vuota ha un segno solo, in ogni metro
-      let q = a, guardia = 0; while (b - q > VIC && guardia++ < 20000) { const m = misura(misure, q), z = m ? Math.min(b, m[1] + m[2]) : b; if (z - q < VIC) { q = z + VIC * 2; continue; } if (m && vale(q, m[1]) && vale(z, m[1] + m[2])) segni.push({ q, v: m[2], k: null, intera: true }); else for (const [s, v] of spezza(q, z, misure, true)) segni.push({ q: s, v, k: null }); q = z; }
+      let q = a, guardia = 0; while (b - q > VIC && guardia++ < 20000) { const m = misura(misure, q), z = m ? Math.min(b, m[1] + m[2]) : b; if (z - q < VIC) { if (m === ultimo) return; q = Math.max(q, z) + VIC * 2; continue; } if (m && vale(q, m[1]) && vale(z, m[1] + m[2])) segni.push({ q, v: m[2], k: null, intera: true }); else for (const [s, v] of spezza(q, z, misure, true)) segni.push({ q: s, v, k: null }); q = z; }
     };
     l.forEach((x, i) => {
-      const poi = l[i + 1]?.q ?? fine; let f = Math.min(x.fine, poi); const tondo = Math.ceil(f - VIC); if (tondo <= poi && tondo - f <= .13 * (tondo - x.q)) f = tondo; if (poi - f <= Math.max(.26, .12 * (poi - x.q))) f = poi; else if (f - x.q < .25) f = Math.min(poi, Math.max(f, griglia(x.q + Math.min(1, poi - x.q)))); if (f - x.q < VIC) f = x.q + .25;
+      const poi = l[i + 1]?.q ?? fine; let f = Math.min(x.fine, poi); const tondo = Math.ceil(f - VIC); if (tondo <= poi && tondo - f <= Math.min(.5, .13 * (tondo - x.q))) f = tondo; if (poi - f <= Math.max(.26, Math.min(.5, .12 * (poi - x.q)))) f = poi; else if (f - x.q < .25) f = Math.min(poi, Math.floor(x.q + VIC) + 1); if (f - x.q < VIC) f = x.q + .25;
       if (x.q - ora > VIC) pausa(ora, x.q);
       const k = [...x.k].sort((a, b) => a - b), p = spezza(x.q, f, misure); p.forEach(([q, v], j) => segni.push({ q, v, k, lega: j < p.length - 1, seguito: j > 0 })); ora = f;
     });

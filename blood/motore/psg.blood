@@ -78,14 +78,28 @@ pub fn Psg.parla(a: Psg, i: u64) -> bool { i < 3 && a.t[i] < 2 && a.raffica[i] >
 
 pub fn Psg.udibile(a: Psg, i: u64) -> bool { a.collegato(i) && a.att[i] < 15 && (i == 3 || (a.t[i] > 1 && a.hz(i) < 12000.0)) }
 
+/// Uscita ferma in alto, o troppo rapida per sentirla: resta solo il livello.
+priv fn Psg.fermo(a: Psg, i: u64) -> bool { a.t[i] < 2 || a.hz(i) >= 12000.0 }
+
+/// Parte costante dell'uscita di un canale: la quadra sta fra 0 e due volte il volume.
+priv fn Psg.costante(a: Psg, i: u64) -> f32 {
+    let v = SCALINI[a.att[i].to_u64()]
+    if !a.collegato(i) || a.att[i] >= 15 { 0.0 } else if a.t[i] < 2 { 2.0 * v } else { v }
+}
+
+/// Dopo un salto: la parte costante è quella di chi ha ascoltato tutto.
+pub fn Psg.assesta(mut a: Psg) {
+    for i in 0..3 { a.media[i] = a.costante(i) }
+}
+
 pub fn Psg.campione(mut a: Psg, i: u64) -> f32 {
     let v = SCALINI[a.att[i].to_u64()]
-    if i < 3 && (a.t[i] < 2 || a.hz(i) >= 12000.0) {
-        // Uscita ferma in alto, o troppo rapida per sentirla: resta il livello, tolta la parte costante.
-        let x = if !a.collegato(i) { 0.0 } else if a.t[i] < 2 { 2.0 * v } else { v }
+    if i < 3 && a.fermo(i) {
+        let x = a.costante(i)
         a.media[i] += (x - a.media[i]) * 0.0008
         return x - a.media[i]
     }
+    if i < 3 { a.media[i] = a.costante(i) }
     if !a.udibile(i) { return 0.0 }
     if i < 3 { return a.osc[i].step_pulse(a.hz(i), .Duty50) * v }
     a.acc += (a.passi() / 48000.0).to_f32()

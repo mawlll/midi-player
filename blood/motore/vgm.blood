@@ -108,6 +108,7 @@ pub fn Vgm.avanza(mut v: Vgm, fino: f64) {
         v.segui(fino)
         v.nes.raggiungi(v.rom)
     } else { v.segui(fino) }
+    if v.macchina == SEGA_8 || v.macchina == SEGA_16 { v.psg.assesta() }
 }
 
 priv fn Vgm.battiti_nes(mut v: Vgm, fino: f64) {
@@ -418,6 +419,8 @@ pub fn apri_vgm(d: [u8]) -> (Brano, Vgm) fails { MidiRotto } {
     let hz_fm = if ver < 0x110 { orologio(d, p, 0x10, 7670453.0) } else { orologio(d, p, 0x2C, 7670453.0) }
     let hz_gb = if ver < 0x161 { 0.0 } else { orologio(d, p, 0x80, 4194304.0) }
     let hz_nes = if ver < 0x161 { 0.0 } else { orologio(d, p, 0x84, NES_HZ) }
+    // Orologi veri: 1,66 e 1,79 MHz. Uno assurdo renderebbe lentissimo spostarsi nel brano.
+    if hz_nes > 0.0 && (hz_nes < 1_500_000.0 || hz_nes > 2_000_000.0) { hz_nes = NES_HZ }
     if hz_psg + hz_fm + hz_gb + hz_nes == 0.0 { fail rotto(SENZA_GB, 0x0C) }
     let regs: Vec<Reg> = []
     let blocchi: Vec<Blocco> = []

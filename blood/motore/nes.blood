@@ -315,8 +315,21 @@ priv fn Nes.bit_dmc(mut a: Nes, rom: Vec<u8>) {
 pub fn Nes.raggiungi(mut a: Nes, rom: Vec<u8>) {
     let n = std.num.max(a.ora - a.dmc_ora, 0.0) * a.hz_base / a.dmc_passo.to_f64() + a.dmc_acc.to_f64()
     a.dmc_ora = a.ora
-    if a.dmc_resta == 0 && a.dmc_bit == 0 { return }
+    if a.dmc_resta == 0 && a.dmc_bit == 0 {
+        a.dmc_media = a.dmc_liv.to_f32() / 63.5
+        return
+    }
+    // Campione in giro: quando due giri di fila partono dallo stesso livello, gli altri sono uguali e si saltano.
+    let prima: u32 = 999
     while n >= 1.0 && (a.dmc_resta > 0 || a.dmc_bit > 0) {
+        if a.dmc_giro && a.dmc_bit == 0 && a.dmc_resta == a.dmc_quanti && a.dmc_p == a.dmc_da {
+            if a.dmc_liv.to_u32() == prima {
+                let giro = (a.dmc_quanti * 8).to_f64()
+                n -= std.f64.floor(n / giro) * giro
+                if n < 1.0 { break }
+            }
+            prima = a.dmc_liv.to_u32()
+        }
         n -= 1.0
         a.bit_dmc(rom)
     }
