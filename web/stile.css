@@ -30,3 +30,7 @@ footer{flex:0 1 auto;min-height:0;background:var(--piano);padding:8px 12px;overf
 @media(max-height:480px){.can{display:flex;gap:4px;align-items:center}.can canvas{width:40%;min-width:44px;height:38px}.can .com{flex:1;flex-wrap:nowrap}.molti .can{flex-basis:180px}}
 @media(min-width:601px) and (min-height:601px){#scena{flex-basis:max(110px,min(190px,25dvh))}}
 .bot{text-decoration:none}
+#giocoConto{position:absolute;top:8px;left:50%;transform:translateX(-50%);margin:0;padding:6px 12px;background:#10151be6;border-radius:4px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+#giocoScelta{position:fixed;inset:0;margin:auto;width:min(360px,calc(100% - 16px));height:fit-content;max-height:calc(100dvh - 16px);overflow:auto;padding:16px;background:#151b22;border:1px solid #46566b;border-radius:8px;z-index:5}
+#giocoScelta h2{margin:0 0 8px;font-size:18px;outline:0}#giocoScelta p{margin:0 0 12px;color:#a9b5c3}#giocoScelta label:not(.spunta){display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}#giocoScelta select{max-width:200px}#giocoScelta .riga{margin:8px 0 0}
+#giocoScelta #giocoPunti{font-size:22px;line-height:1.2;color:#fff}#giocoVoci{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin:0 0 12px}#giocoVoci div{display:flex;justify-content:space-between}#giocoVoci dd{margin:0;font-variant-numeric:tabular-nums}

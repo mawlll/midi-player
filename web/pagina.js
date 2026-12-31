@@ -3,7 +3,8 @@ import { scrivi, largo } from './pixel.js';
 import { t as T, raccogli, traduci, cambiaLingua, lingua } from './lingua.js';
 import { registratore, salvaFile, testaWav } from './registra.js';
 import { diteggia } from './dita.js';
-import { progressi } from './progressi.js';
+import { progressi, impronta } from './progressi.js';
+import { partita, primato, giudizio } from './gioco.js';
 import { componi, armatura, tempi, quarti, disegnaSpartito } from './spartito.js';
 const $ = s => document.querySelector(s), crea = (t, p, ...f) => { const x = Object.assign(document.createElement(t), p); x.append(...f); return x; };
 raccogli(document.body); traduci();
@@ -48,7 +49,7 @@ function audio() {
     await c.audioWorklet.addModule('voce.js');
     voce = new AudioWorkletNode(c, 'voce', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { byte: motore.byte } });
     voce.port.onmessage = ({ data }) => {
-      if (data.guasto) { console.error(data.guasto); vuole = false; suona = false; ult = { t: 0, s: new Float64Array(11) }; ult.s[0] = -1.5; const spesso = performance.now() - guasto < 5000; guasto = performance.now();
+      if (data.guasto) { console.error(data.guasto); smetti(); vuole = false; suona = false; ult = { t: 0, s: new Float64Array(11) }; ult.s[0] = -1.5; const spesso = performance.now() - guasto < 5000; guasto = performance.now();
         $('#esito').textContent = T(spesso ? 'Il motore continua a fermarsi su questo brano: aprine un altro.' : 'Il motore si è fermato: brano riaperto da capo.'); if (!spesso) carica(); bottoni(); return; }
       if (data.id !== giroBrano) return; // stato ancora in viaggio del brano di prima
       segnaProgressi(data.s); if (data.s[3] && !ult.s[3]) vuole = false; ult = data; suona = data.s[1] === 1;
@@ -74,6 +75,7 @@ function adesso() {
 async function tasto(k, giu, forza = 100, da = 'pc') {
   if (k < 0 || k > 127) return;
   nastro.tasto(k, giu, forza, performance.now()); if (nastro.attivo) scriviSe($('#nastroTesto'), T('Registrate {0} note.', nastro.quante));
+  if (giu && gioco?.via && suona) giudica(k);
   if (giu) { miei.set(k, performance.now()); if (!voce || ctx.state !== 'running') { await audio(); await ctx.resume(); if (!miei.has(k)) return; } } else miei.delete(k);
   voce?.port.postMessage({ tasto: k, forza: Math.max(1, forza), giu });
 }
@@ -99,6 +101,7 @@ async function apri(nome, leggi, scelto = -1) {
   if (r.caduto && brano && dati) { motore.apri(dati); motore.imposta(tuttiISet()); }
   if (r.errore && scelto >= 0) { $('#esito').textContent = T('Brano {0}: {1}', scelto + 1, errore(r)); $('#quale').value = gbs.k; return; }
   if (r.errore) { $('#esito').textContent = `${nome}: ${errore(r)}`; return; }
+  smetti(); $('#giocoScelta').hidden = true;
   demo = Object.values(NOMI_DEMO).find(x => T(x) === nome) ?? null; vuole = false; ripeti = null; dati = r.registri ?? d; brano = r; if (suoni[chi()]) Object.assign(r, motore.cambia(16, 0, suoni[chi()])); canali = r.canali; numero = 0; $('#numero').value = '0'; azzeraScelte();
   brano.parti = []; if (!r.vgm && +$('#soglia').value) motore.cambia(18, 0, +$('#soglia').value); organizza(); brano.misure = r.vgm ? [] : motore.misure(); brano.chiave = r.vgm ? null : motore.chiave(); clearTimeout(attesa); attesa = 0; salvaStoria(); storia = progressi(gbsDi(d, k)); allenamento = null;
   gbs = r.gbs || r.nsf ? { nome, d, k } : null; $('#raccolta').hidden = !gbs;
@@ -160,7 +163,7 @@ function pannelli() {
     m.onclick = () => { muto[i] = !muto[i]; m.setAttribute('aria-pressed', muto[i]); box.classList.toggle('spento', muto[i]); manda([5, i, muto[i] ? 1 : 0]); }; com.append(m);
     if (!batte(c.timbro)) {
       const s = crea('button', { textContent: T('Studia'), disabled: !brano.melodia[i] }); s.setAttribute('aria-pressed', studio[i]); s.setAttribute('aria-label', `${T('Studia')}, ${nome}`);
-      s.onclick = () => { if (+$('#mani').value) { $('#mani').value = '0'; manda([17, 0, 0]); } studio[i] = !studio[i]; if (brano) brano.spartito = null; s.setAttribute('aria-pressed', studio[i]); manda([9, i, studio[i] ? 1 : 0], [13, 0, 0]); }; com.append(s);
+      s.onclick = () => { smetti(); if (+$('#mani').value) { $('#mani').value = '0'; manda([17, 0, 0]); } studio[i] = !studio[i]; if (brano) brano.spartito = null; s.setAttribute('aria-pressed', studio[i]); manda([9, i, studio[i] ? 1 : 0], [13, 0, 0]); }; com.append(s);
       if (!brano.vgm && c.timbro < 2) com.append(scelta(`${T('Forma')}, ${nome}`, FORME[c.timbro].map(x => T(x)), c.duty, v => { c.duty = v; motore.cambia(4, i, v); manda([4, i, v]); }));
     }
     const box = crea('section', { className: 'can' }, crea('h2', { textContent: c.timbro > 2 ? nomeTimbro(c.timbro) : nome, title: nome }), t, com); box.style.background = COLORI[i].f; box.classList.toggle('spento', muto[i]); return box;
@@ -168,7 +171,7 @@ function pannelli() {
   $('#canali').scrollLeft = era;
 }
 // Dopo un cambio di canali o timbri si rilegge tutto dal motore.
-function rileggi(r) { brano.note = r.note; canali = r.canali; organizza(); studio.forEach((x, k) => { if (x && (!brano.melodia[k] || batte(canali[k].timbro))) { studio[k] = false; manda([9, k, 0]); } }); pannelli(); parti(); }
+function rileggi(r) { smetti(); $('#giocoScelta').hidden = true; brano.note = r.note; canali = r.canali; organizza(); studio.forEach((x, k) => { if (x && (!brano.melodia[k] || batte(canali[k].timbro))) { studio[k] = false; manda([9, k, 0]); } }); pannelli(); parti(); }
 function parti() {
   $('#quanti').hidden = $('#quiMani').hidden = $('#quiSoglia').hidden = brano.vgm;
   $('#parti').replaceChildren(...(brano.vgm && !suoni.reg ? [] : [
@@ -179,7 +182,9 @@ function parti() {
 $('#numero').append(...Array.from({ length: 17 }, (_, i) => crea('option', { value: i, textContent: i || T('Automatico') })));
 $('#numero').onchange = e => { if (!brano || brano.vgm) return; numero = +e.target.value; const r = motore.cambia(15, 0, numero); canali = r.canali; azzeraScelte(); manda([15, 0, numero]); rileggi(r); tracce(true); };
 function bottoni() {
-  const b = $('#play'); b.textContent = T(vuole ? 'Pausa' : 'Suona'); for (const x of ['#play', '#capo', '#barra', '#ripeti']) $(x).disabled = !brano;
+  const b = $('#play'); b.textContent = T(vuole ? 'Pausa' : 'Suona'); for (const x of ['#play', '#capo', '#barra', '#ripeti', '#gioca']) $(x).disabled = !brano || !!gioco && (x === '#barra' || x === '#ripeti');
+  for (const x of ['#velocita', '#mani', '#numero', '#soglia', '#ottava', '#quale', '#quanto']) $(x).disabled = !!gioco;
+  $('#gioca').textContent = T(gioco ? 'Smetti' : 'Gioca'); $('#gioca').setAttribute('aria-pressed', !!gioco);
   const r = $('#ripeti'); r.textContent = T(!ripeti ? 'Ripeti da qui' : ripeti.length === 1 ? 'Fino a qui' : 'Togli ripetizione'); r.setAttribute('aria-pressed', !!ripeti);
 }
 
@@ -197,7 +202,7 @@ let attive = [];
 function disegna() {
   requestAnimationFrame(disegna);
   if (misura(tela)) tastiera();
-  const pos = adesso(), y0 = H - hT, px = y0 / VISTA, accesi = new Map();
+  const pos = adesso(), y0 = H - hT, px = y0 / VISTA, accesi = new Map(); if (gioco) segui(pos);
   g.fillStyle = '#2b3745'; g.fillRect(0, 0, W, y0);
   g.fillStyle = '#25303d'; for (let k = da; k < a; k++) if (NERO(k)) g.fillRect(tasti[k].x, 0, tasti[k].l, y0);
   for (const x of attive) x.length = 0;
@@ -213,7 +218,7 @@ function disegna() {
         if (n[o + 7] || modo) continue;
         const t = tasti[n[o + 2]]; if (!t) continue;
         const yb = y0 - Math.max(0, i - pos) * px, ya = Math.max(-4, y0 - (f - pos) * px), h = Math.max(2 * D, yb - ya - D);
-        g.fillStyle = '#0b0f14'; g.fillRect(t.x, yb - h - D, t.l, h + D); g.fillStyle = tinta(c, l[j], mani); g.globalAlpha = muto[c] ? .35 : 1; g.fillRect(t.x + D, yb - h, t.l - 2 * D, h - D);
+        g.fillStyle = '#0b0f14'; g.fillRect(t.x, yb - h - D, t.l, h + D); g.fillStyle = tinta(c, l[j], mani); g.globalAlpha = gioco ? gioco.mie.has(l[j]) ? 1 : .28 : muto[c] ? .35 : 1; g.fillRect(t.x + D, yb - h, t.l - 2 * D, h - D);
         g.fillStyle = '#ffffff80'; if (h > 6 * D) g.fillRect(t.x + D, yb - h, t.l - 2 * D, 2 * D); g.globalAlpha = 1;
         if (scritte) daScrivere.push([yb, l[j]]);
       }
@@ -231,10 +236,10 @@ function disegna() {
   for (const nero of [false, true]) for (let k = da; k < a; k++) {
     const t = tasti[k]; if (t.n !== nero) continue; const h = nero ? hT * .6 : hT;
     g.fillStyle = '#0b0f14'; g.fillRect(t.x, y0, t.l, h);
-    const mio = miei.has(k); g.fillStyle = mio || k === daLegare ? '#ff7aa8' : manca(k) ? '#ffd34d' : accesi.get(k) || (nero ? '#1b1f26' : '#f1f3f5');
+    const mio = miei.has(k), lampo = gioco?.lampi.get(k); g.fillStyle = lampo && performance.now() - lampo.t < 260 ? VOTI[lampo.voto].c : mio || k === daLegare ? '#ff7aa8' : manca(k) ? '#ffd34d' : accesi.get(k) || (nero ? '#1b1f26' : '#f1f3f5');
     g.fillRect(t.x + D / 2, y0, t.l - D, h - (nero ? 3 * D : D));
     if (!nero && k % 12 === 0 && t.l > 14 * D) { g.fillStyle = '#5b6673'; g.font = `${11 * D}px system-ui`; g.textAlign = 'center'; g.fillText(NOMI.map(0) + (k / 12 - 1), t.x + t.l / 2, H - 6 * D); }
-    const q = LETTERE[k - +$('#base').value]; if (q && (legando || studia() && matchMedia('(hover:hover)').matches) && t.l > 12 * D) { g.fillStyle = nero ? '#fff' : '#10151b'; g.font = `600 ${12 * D}px system-ui`; g.textAlign = 'center'; g.fillText(q, t.x + t.l / 2, y0 + h - (nero ? 10 : 22) * D); }
+    const q = LETTERE[k - +$('#base').value]; if (q && (legando || (gioco || studia()) && matchMedia('(hover:hover)').matches) && t.l > 12 * D) { g.fillStyle = nero ? '#fff' : '#10151b'; g.font = `600 ${12 * D}px system-ui`; g.textAlign = 'center'; g.fillText(q, t.x + t.l / 2, y0 + h - (nero ? 10 : 22) * D); }
   }
   tele.forEach((t, i) => riquadro(t, i));
   $('#avviso').hidden = !studia() || !brano;
@@ -264,7 +269,7 @@ function riquadro(t, i) {
 
 // ---- comandi ----
 $('#play').onclick = () => play();
-$('#capo').onclick = () => { vai(-1.5); manda([13, 0, 0]); };
+$('#capo').onclick = () => { if (gioco) return inizia(); vai(-1.5); manda([13, 0, 0]); };
 $('#barra').oninput = e => { trascina = true; scriviSe($('#tempo'), ora(e.target.value)); vai(+e.target.value); };
 for (const t of ['change', 'pointerup', 'pointercancel', 'blur']) $('#barra').addEventListener(t, () => { trascina = false; });
 $('#velocita').onchange = e => manda([3, 0, e.target.value / 100]);
@@ -322,7 +327,7 @@ addEventListener('keydown', e => {
   const i = legati.get(e.code)?.i;
   if (i !== undefined) { if (!e.repeat && !giu.has(e.code)) { const k = i + +$('#base').value; giu.set(e.code, k); tasto(k, true); } e.preventDefault(); }
   else if (e.code === 'Space' && !e.target.matches?.('button, input, label')) { e.preventDefault(); if (!e.repeat) play(); }
-  else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && brano && !e.target.matches?.('input')) { e.preventDefault(); vai(adesso() + (e.code === 'ArrowLeft' ? -5 : 5)); }
+  else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && brano && !gioco && !e.target.matches?.('input')) { e.preventDefault(); vai(adesso() + (e.code === 'ArrowLeft' ? -5 : 5)); }
 });
 addEventListener('keyup', e => { const k = giu.get(e.code); if (k !== undefined) { giu.delete(e.code); tasto(k, false); } });
 function tuttiSu() { giu.clear(); diti.clear(); pedale = false; for (const k of tenuti) miei.set(k, 0); tenuti.clear(); for (const k of [...miei.keys()]) tasto(k, false); }
@@ -403,6 +408,56 @@ function loSpartito(alto, pos) {
   g.save(); disegnaSpartito(g, W, alto, D, brano.spartito, quarti(brano.tempi, pos)); g.restore();
 }
 
+// ---- gioco ----
+let gioco = null; // { p: la partita, mie: note da suonare, via: il brano è ripartito davvero, lampi: ultimo voto di ogni tasto }
+const VOTI = { perfetto: { c: '#57e08a', n: 'Perfetto' }, ottimo: { c: '#b5e65a', n: 'Ottimo' }, buono: { c: '#ffd34d', n: 'Buono' }, sufficiente: { c: '#ffb347', n: 'Sufficiente' }, vuoto: { c: '#ff8a7d', n: 'A vuoto' }, mancata: { c: '#ff8a7d', n: 'Mancata' }, riprova: { c: '#ff8a7d', n: 'Da riprovare' } };
+// Le tracce sono i canali con una melodia; in un MIDI anche le due mani, che però non si possono zittire da sole.
+const dellaTraccia = x => { const n = brano.note, l = []; for (let i = 0; i < brano.n; i++) { const o = i * 8; if (!n[o + 7] && (x[0] === 'm' ? brano.lato(i) === +x.slice(1) : n[o + 4] === +x.slice(1))) l.push(i); } return l; };
+function basi(l) { const n = brano.note, d = new Set([...legati.values()].map(x => x.i)); let base = 60, meglio = -1; for (const o of $('#base').options) { const q = l.filter(i => d.has(n[i * 8 + 2] - o.value)).length; if (q > meglio) { meglio = q; base = +o.value; } } return [base, meglio]; }
+function controllaTraccia() {
+  const x = $('#giocoTraccia').value, l = x ? dellaTraccia(x) : [], [, q] = basi(l), fuori = l.length - q;
+  $('#giocoGuida').disabled = x[0] === 'm'; if (x[0] === 'm') $('#giocoGuida').checked = true; $('#giocoVia').disabled = !l.length;
+  const e = $('#giocoTasti'); stretta = fuori > 0 && !usb && matchMedia('(hover:hover)').matches; if (stretta || $('#ottava').checked) $('#giocoOttave').checked = true;
+  e.hidden = !stretta; e.textContent = T('I tasti del computer arrivano a {0} note su {1}: le altre si prendono in un\'altra ottava.', q, l.length);
+}
+$('#giocoTraccia').onchange = controllaTraccia;
+function apriGioco(fatta = null) {
+  const s = $('#giocoTraccia'), era = s.value; const voci = brano.melodia.flatMap((q, i) => q ? [[`c${i}`, `${nomeCanale(i)} (${T('{0} note', q)})`]] : []);
+  if (!brano.vgm) for (const [m, t] of [[1, 'Mano destra'], [2, 'Mano sinistra']]) { const q = dellaTraccia('m' + m).length; if (q) voci.push(['m' + m, `${T(t)} (${T('{0} note', q)})`]); }
+  s.replaceChildren(...voci.map(([value, textContent]) => crea('option', { value, textContent }))); if (voci.some(([v]) => v === era)) s.value = era; s.parentElement.hidden = voci.length < 2;
+  $('#giocoTitolo').textContent = T(fatta ? 'Partita finita' : 'Gioca'); $('#giocoEsito').hidden = !fatta; $('#giocoAiuto').hidden = !!fatta; $('#giocoVia').textContent = T(fatta ? 'Gioca ancora' : 'Inizia');
+  if (fatta) {
+    const { c, era: primo } = fatta; $('#giocoPunti').textContent = T('{0}: {1} punti su {2}', T(VOTI[giudizio(c.precisione)].n), c.punti, c.massimo); $('#giocoPunti').style.color = VOTI[giudizio(c.precisione)].c;
+    $('#giocoVoci').replaceChildren(...[['Precisione', c.precisione + '%'], ['Note prese', `${c.prese}/${c.note}`], ['Perfetto', c.perfetto], ['Ottimo', c.ottimo], ['Buono', c.buono], ['Sufficiente', c.sufficiente], ['Mancate', c.mancata], ['Tasti a vuoto', c.vuoto], ['Serie migliore', c.migliore]].map(([k, v]) => crea('div', {}, crea('dt', { textContent: T(k) }), crea('dd', { textContent: v }))));
+    $('#giocoNota').textContent = [primo < 0 ? '' : c.precisione > primo ? T('Nuovo primato: prima era {0}%.', primo) : T('Il tuo primato è {0}%.', primo), c.prese < 5 ? '' : Math.abs(c.scarto) < 15 ? T('In media sei a tempo.') : T(c.scarto < 0 ? 'In media suoni {0} millesimi in anticipo.' : 'In media suoni {0} millesimi in ritardo.', Math.abs(c.scarto))].filter(Boolean).join(' ');
+  }
+  controllaTraccia(); $('#giocoScelta').hidden = false; $('#giocoTitolo').focus({ preventScroll: true });
+}
+const chiudiGioco = () => { $('#giocoScelta').hidden = true; };
+$('#gioca').onclick = () => { if (gioco) { smetti(); play(false); } else if ($('#giocoScelta').hidden) { if (vuole) play(false); apriGioco(); } else chiudiGioco(); };
+$('#giocoChiudi').onclick = chiudiGioco; $('#giocoVia').onclick = () => inizia();
+async function inizia() {
+  const x = $('#giocoTraccia').value, l = dellaTraccia(x), n = brano.note, livello = +$('#giocoLivello').value, velocita = $('#velocita').value / 100, ottave = $('#giocoOttave').checked; if (!l.length) return;
+  smetti(); chiudiGioco(); tuttiSu(); allenamento = null; ripeti = null; $('#mani').value = '0'; studio.fill(false); if (!usb) $('#base').value = basi(l)[0]; pannelli();
+  const c = x[0] === 'c' ? +x.slice(1) : -1, zitto = c >= 0 && !$('#giocoGuida').checked && !muto[c];
+  const io = gioco = { p: partita(l.map(i => [n[i * 8], n[i * 8 + 2]]), { livello, velocita, ottave }), mie: new Set(l), via: false, lampi: new Map(), zitto: zitto ? c : -1, voto: '', chi: [impronta(dati), gbs?.k ?? 0, numero, x, livello, velocita, +ottave].join('.') };
+  vista(n[l[0] * 8 + 2]); conti(); bottoni(); $('#giocoConto').hidden = false; contoGioco();
+  try { await audio(); } catch { if (gioco === io) smetti(); return; } if (gioco !== io) return;
+  manda([7, 0, 0], [6, 0, 0], [17, 0, 0], ...studio.map((_, i) => [9, i, 0]), [13, 0, 0], ...(zitto ? [[5, c, 1]] : [])); vai(-1.5); await play(true);
+}
+// Finisce la partita, senza risultato, e rimette il volume della traccia.
+function smetti() { if (!gioco) return; const z = gioco.zitto; gioco = null; if (z >= 0) manda([5, z, muto[z] ? 1 : 0]); $('#giocoConto').hidden = true; bottoni(); }
+function contoGioco() { const c = gioco.p.conto; scriviSe($('#giocoConto'), T('Punti {0}, serie {1}', c.punti, gioco.p.serie) + (gioco.voto && '. ' + T(VOTI[gioco.voto].n))); $('#giocoConto').style.color = gioco.voto ? VOTI[gioco.voto].c : ''; }
+function giudica(k) { const r = gioco.p.premi(k, adesso()); gioco.voto = r.voto; gioco.lampi.set(k, { voto: r.voto, t: performance.now() }); contoGioco(); }
+function segui(pos) {
+  // Subito dopo l'inizio possono arrivare posizioni di prima: si conta da quando il brano è davvero ripartito.
+  if (!gioco.via) { if (suona && pos < 0) gioco.via = true; else return; }
+  if (gioco.p.avanza(pos)) { gioco.voto = 'mancata'; contoGioco(); }
+  const x = gioco.p.prossima; if (x && +$('#vista').value && (x.k < da || x.k >= a) && x.t - pos < 1.5 && ![...diti.values()].some(k => k >= 0)) vista(x.k);
+  if (pos < gioco.p.fine && !ult.s[3]) return;
+  gioco.p.avanza(Infinity); const c = gioco.p.conto, chi = gioco.chi; smetti(); play(false); apriGioco({ c, era: primato(chi, c.precisione) });
+}
+
 // ---- registrazione e WAV ----
 let presa = null, diNastro = () => '';
 $('#registra').onclick = () => {
@@ -445,6 +500,7 @@ function conti() {
   const b = $('#allena'); b.disabled = !allenamento && !d.length; b.setAttribute('aria-pressed', !!allenamento); scriviSe(b, T(allenamento ? 'Smetti di ripetere' : 'Ripeti le battute difficili')); $('#azzera').disabled = x.precisione < 0;
 }
 $('#allena').onclick = () => {
+  smetti();
   if (allenamento) { allenamento = null; ripeti = null; manda([7, 0, 0], [6, 0, 0]); bottoni(); conti(); return; }
   if (!studia()) { if (brano.vgm) { const i = brano.melodia.findIndex(Boolean); studio[Math.max(0, i)] = true; manda([9, Math.max(0, i), 1]); pannelli(); } else { $('#mani').value = '1'; $('#mani').onchange({ target: $('#mani') }); } }
   allenamento = { lista: storia.difficili().slice(0, 10), i: 0, puliti: 0, errori: 0, giuste: 0 }; prossimaDifficile(); if (allenamento && !vuole) play(true);
@@ -455,6 +511,7 @@ $('#azzera').onclick = () => { storia?.azzera(); if (allenamento) { allenamento 
 $('#lingua').value = lingua();
 $('#lingua').onchange = e => { cambiaLingua(e.target.value); insiemi(); $('#soglia').options[0].textContent = $('#numero').options[0].textContent = T('Automatico'); for (const o of [...$('#soglia').options].slice(1)) o.textContent = nomeTasto(+o.value); $('#registra').textContent = T(nastro.attivo ? 'Ferma' : 'Registra'); $('#lega').textContent = T(legando ? 'Fine' : 'Scegli i tasti del computer');
   $('#nastroTesto').textContent = diNastro(); if (demo && !gbs) $('#titolo').textContent = T(demo);
+  if (gioco) smetti(); $('#giocoScelta').hidden = true;
   if (brano) { pannelli(); parti(); bottoni(); conti(); if (gbs) for (const o of $('#quale').options) o.textContent = T('{0} di {1}', +o.value + 1, $('#quale').options.length); esito(); } };
 // Solo dove il server chiede la password. Uscendo si svuota anche la copia per l'uso senza rete.
 $('#conAccesso').hidden = !/(^|; )midi_player_accesso=1/.test(document.cookie);
