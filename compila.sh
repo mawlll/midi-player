@@ -14,3 +14,5 @@ docker cp -q blood/. $N:/sorgente
 docker start -a $N
 docker cp -q $N:/home/prova/motore.wasm web/motore.wasm
 chmod 644 web/motore.wasm
+# L'uso senza rete riconosce le versioni dall'impronta dei file: si rifà a ogni compilazione.
+if command -v node > /dev/null; then node prove/versione.mjs; else echo "manca Node: poi lanciare node prove/versione.mjs"; fi

@@ -28,7 +28,7 @@ export async function caricaMotore() {
       if (h) e.sy_mot_chiudi(h);
       h = k; n = s[2];
       return { n, vgm: s[4] >= 9, gbs: s[4] === 10, nsf: s[4] === 11, macchina: s[9], brani: s[7], primo: s[8], registri: s[4] >= 10 ? registri() : null, durata: s[5] / 1000, note: note(), battute: leggi(e.sy_mot_battute, s[6]), canali: canali() };
-    } catch (x) { nuovo(); return { errore: 'Brano rovinato: il motore si è fermato.\u0000 ' + x.message }; }
+    } catch (x) { nuovo(); return { caduto: true, errore: 'Brano rovinato: il motore si è fermato.\u0000 ' + x.message }; }
   }
   // 8 numeri per nota: inizio, durata, tasto, forza, canale, parte, duty (255 ignoto), 1 se batteria.
   const note = () => leggi(e.sy_mot_note, n * 8);
@@ -37,6 +37,7 @@ export async function caricaMotore() {
   // Un timbro e un duty per ogni canale in uso.
   const canali = () => { const v = leggi(e.sy_mot_canali, 33); return Array.from({ length: v[0] }, (_, i) => ({ timbro: v[1 + i * 2], duty: v[2 + i * 2] })); };
   const cambia = (cosa, i, v) => { e.sy_mot_set(h, cosa, i, v); return { note: note(), canali: canali() }; };
+  const imposta = set => { for (const s of set) e.sy_mot_set(h, ...s); return { note: note(), canali: canali() }; };
   const musica = () => leggi(e.sy_mot_musica, n * 3); // inizio e durata in quarti, mano
   const misure = () => { const p = riserva(640000), k = e.sy_mot_misure(h, p, 80000), v = new Float64Array(e.memory.buffer, p, k * 4).slice(); e.blood_free(p, 640000); return Array.from({ length: k }, (_, i) => [...v.subarray(i * 4, i * 4 + 4)]); };
   const chiave = () => { const k = e.sy_mot_chiave(h); return k ? k - 100 : null; };
@@ -56,7 +57,7 @@ export async function caricaMotore() {
   }
   const forma = t => { const p = riserva(512), ok = e.sy_forma(t, p, 64), v = new Float64Array(e.memory.buffer, p, 64).slice(); e.blood_free(p, 512); return ok ? v : null; };
   const onda = i => { const p = riserva(256); e.sy_onda(i, p, 32); const v = new Float64Array(e.memory.buffer, p, 32).slice(); e.blood_free(p, 256); return v; };
-  return { byte, apri, cambia, onda, forma, musica, misure, chiave, esporta };
+  return { byte, apri, cambia, onda, forma, imposta, musica, misure, chiave, esporta };
 }
 // .vgz è un VGM compresso: si apre con un tetto, così un file piccolo non diventa enorme.
 export async function espandi(dati) {

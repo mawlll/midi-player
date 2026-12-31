@@ -80,6 +80,8 @@ pub struct Motore {
     totale: f64 = 0.0
     passo_conto: f64 = 0.0
     colpi: u64 = 0
+    /// Colpi di una battuta intera: uno ogni tanti è forte.
+    ogni: u64 = 1
     fatti: u64 = 0
     dall_inizio: bool = false
     /// Tracce dei canali, solo quando la pagina le disegna.
@@ -306,10 +308,18 @@ pub fn Motore.rendi(mut m: Motore, mut out: [f32]) {
     let n = m.b.note.len()
     for s in 0..out.len() {
         m.attende = false
-        if m.suona && !m.contando() {
+        if m.suona && m.contando() {
+            // Finito il conto a metà brano, le note già cominciate riattaccano.
+            if m.resto == 0.0 && !m.dall_inizio { riprendi(mut m) }
+        } else if m.suona {
+            let giro = m.a > m.da
             let nuova = m.pos + m.vel / 48000.0
-            if m.gruppo && nuova >= m.gruppo_t {
+            // Una nota oltre la fine della ripetizione non si aspetta.
+            if m.gruppo && nuova >= m.gruppo_t && !(giro && m.gruppo_t >= m.a - 0.001) {
                 m.attende = true
+            } else if giro && nuova >= m.a {
+                let da = m.da
+                m.vai(da)
             } else {
                 m.pos = nuova
                 while m.colpo < m.b.battiti.len() && m.b.battiti[m.colpo].quando <= m.pos {
@@ -323,10 +333,7 @@ pub fn Motore.rendi(mut m: Motore, mut out: [f32]) {
                     if !ha_vgm && !m.da_studiare(x) { accendi(mut m, c, t, x.tasto, x.forza, x.inizio + std.num.max(x.durata, 0.02), false) }
                     m.prossima += 1
                 }
-                if m.a > m.da && m.pos >= m.a {
-                    let da = m.da
-                    m.vai(da)
-                } else if m.pos >= m.b.durata + 0.3 {
+                if m.pos >= m.b.durata + 0.3 {
                     m.suona = false
                     m.finito = true
                     rilascia(mut m, false)
@@ -644,13 +651,13 @@ pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
     let ok: u32 = 1
     match cosa {
         1 => {
-            if si && m.finito { m.vai(-1.5) }
+            if si && !m.suona && (m.finito || m.pos >= m.b.durata) { m.vai(-1.5) }
             if si != m.suona {
                 m.suona = si
                 m.resto = 0.0
                 if si {
-                    riprendi(mut m)
                     m.conta()
+                    if m.resto == 0.0 { riprendi(mut m) }
                 } else { rilascia(mut m, false) }
             }
         }

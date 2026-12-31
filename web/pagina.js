@@ -4,7 +4,7 @@ import { t as T, raccogli, traduci, cambiaLingua, lingua } from './lingua.js';
 import { registratore, salvaFile, testaWav } from './registra.js';
 import { diteggia } from './dita.js';
 import { progressi } from './progressi.js';
-import { componi, armatura, quarti, disegnaSpartito } from './spartito.js';
+import { componi, armatura, tempi, quarti, disegnaSpartito } from './spartito.js';
 const $ = s => document.querySelector(s), crea = (t, p, ...f) => { const x = Object.assign(document.createElement(t), p); x.append(...f); return x; };
 raccogli(document.body); traduci();
 // Un colore per canale: i primi quattro sono quelli del Game Boy scomposto, poi altri dodici ben distinti.
@@ -32,7 +32,7 @@ let brano = null, dati = null, ctx = null, voce = null, avvio = null, suona = fa
 let ult = { t: 0, s: new Float64Array(11) }, da = 48, a = 84, trascina = false, ripeti = null, maxDurata = 0, guasto = -1e9;
 // Insieme di suoni scelto: uno per i MIDI, uno per i registri del Game Boy (lì 0 = circuito originale).
 const suoni = { midi: 0, reg: 0 }, chi = () => brano?.vgm ? 'reg' : 'midi';
-const nastro = registratore(); let storia = null, allenamento = null, contati = [0, 0];
+const nastro = registratore(); let storia = null, allenamento = null, contati = [0, 0], attesa = 0, mosso = false;
 let canali = [], muto = [], studio = [], numero = 0; const miei = new Map();
 ult.s[0] = -1.5;
 
@@ -50,19 +50,21 @@ function audio() {
     voce.port.onmessage = ({ data }) => {
       if (data.guasto) { console.error(data.guasto); vuole = false; suona = false; ult = { t: 0, s: new Float64Array(11) }; ult.s[0] = -1.5; const spesso = performance.now() - guasto < 5000; guasto = performance.now();
         $('#esito').textContent = T(spesso ? 'Il motore continua a fermarsi su questo brano: aprine un altro.' : 'Il motore si è fermato: brano riaperto da capo.'); if (!spesso) carica(); bottoni(); return; }
-      segnaProgressi(data.s); ult = data; suona = data.s[1] === 1; if (data.s[3]) vuole = false;
+      if (data.id !== giroBrano) return; // stato ancora in viaggio del brano di prima
+      segnaProgressi(data.s); if (data.s[3] && !ult.s[3]) vuole = false; ult = data; suona = data.s[1] === 1;
     };
     voce.connect(c.destination); ctx = c; carica();
   })().catch(x => { avvio = null; $('#esito').textContent = T('Audio non disponibile: {0}', x.message); throw x; });
 }
-function carica() { contati = [0, 0]; if (voce && dati) { voce.port.postMessage({ apri: dati }); manda(...tuttiISet(), [2, 0, ult.s[0]]); tracce(true); } }
+let giroBrano = 0;
+function carica() { contati = [0, 0]; giroBrano++; if (voce && dati) { voce.port.postMessage({ apri: dati, id: giroBrano }); manda(...tuttiISet(), [2, 0, ult.s[0]]); tracce(true); } }
 async function play(si = !vuole) {
   if (!brano) return;
   vuole = si; bottoni();
   await audio(); if (ctx.state !== 'running') await ctx.resume();
   manda([1, 0, vuole ? 1 : 0]);
 }
-function vai(t) { t = Math.min(Math.max(t, -1.5), brano.durata); if (voce) manda([2, 0, t]); ult = { t: ctx?.currentTime ?? 0, s: ult.s.slice() }; ult.s[0] = t; }
+function vai(t) { if (allenamento) allenamento.errori = allenamento.giuste = 0; t = Math.min(Math.max(t, -1.5), brano.durata); if (voce) manda([2, 0, t]); ult = { t: ctx?.currentTime ?? 0, s: ult.s.slice() }; ult.s[0] = t; }
 // Posizione che si sente adesso: l'ultima raccontata dal motore, corretta col ritardo delle casse.
 function adesso() {
   const s = ult.s; if (!ctx || !s[1] || s[2] || (s[10] && s[0] >= 0)) return s[0];
@@ -93,19 +95,23 @@ async function apri(nome, leggi, scelto = -1) {
     } else r = motore.apri(d);
   } catch (x) { r = { errore: x.message || 'File illeggibile.' }; }
   if (io !== turno) return;
+  // Caduto su un file rovinato: il motore è nuovo, gli si ridà il brano ancora aperto.
+  if (r.caduto && brano && dati) { motore.apri(dati); motore.imposta(tuttiISet()); }
   if (r.errore && scelto >= 0) { $('#esito').textContent = T('Brano {0}: {1}', scelto + 1, errore(r)); $('#quale').value = gbs.k; return; }
   if (r.errore) { $('#esito').textContent = `${nome}: ${errore(r)}`; return; }
   demo = Object.values(NOMI_DEMO).find(x => T(x) === nome) ?? null; vuole = false; ripeti = null; dati = r.registri ?? d; brano = r; if (suoni[chi()]) Object.assign(r, motore.cambia(16, 0, suoni[chi()])); canali = r.canali; numero = 0; $('#numero').value = '0'; azzeraScelte();
-  brano.parti = []; organizza(); brano.misure = r.vgm ? [] : motore.misure(); brano.chiave = r.vgm ? null : motore.chiave(); storia = progressi(gbsDi(d, k)); allenamento = null;
+  brano.parti = []; if (!r.vgm && +$('#soglia').value) motore.cambia(18, 0, +$('#soglia').value); organizza(); brano.misure = r.vgm ? [] : motore.misure(); brano.chiave = r.vgm ? null : motore.chiave(); clearTimeout(attesa); attesa = 0; salvaStoria(); storia = progressi(gbsDi(d, k)); allenamento = null;
   gbs = r.gbs || r.nsf ? { nome, d, k } : null; $('#raccolta').hidden = !gbs;
   if (gbs) { $('#quale').replaceChildren(...Array.from({ length: r.brani }, (_, i) => crea('option', { value: i, textContent: T('{0} di {1}', i + 1, r.brani) }))); $('#quale').value = k; }
   insiemi();
-  const autore = gbs && testoGbs(d, r.nsf ? 0x2e : 0x30); $('#titolo').textContent = gbs && testoGbs(d, r.nsf ? 0x0e : 0x10) || nome.replace(/\.(midi?|vg[mz]|gbs|nsf)$/i, ''); document.title = $('#titolo').textContent + ' - MIDI Player';
-  $('#esito').textContent = T('{0} note, {1}', r.n, ora(r.durata)) + (autore ? T(', di {0}', autore) : '') + (gbs ? T(', programma: {0}', macchina()) : r.vgm ? T(', registri originali: {0}', macchina()) : '');
+  brano.autore = gbs && testoGbs(d, r.nsf ? 0x2e : 0x30); $('#titolo').textContent = gbs && testoGbs(d, r.nsf ? 0x0e : 0x10) || nome.replace(/\.(midi?|vg[mz]|gbs|nsf)$/i, ''); document.title = $('#titolo').textContent + ' - MIDI Player';
+  esito();
   $('#barra').max = r.durata; $('#fine').textContent = ora(r.durata);
   ult = { t: 0, s: new Float64Array(11) }; ult.s[0] = -1.5;
   carica(); pannelli(); parti(); bottoni(); conti(); modi();
 }
+const AVVISI = [[1, 'La cartuccia aveva altri circuiti sonori: qui mancano.'], [2, 'Campioni troppo lunghi: tagliati.'], [4, 'Il programma è stato fermato prima della fine.']];
+function esito() { $('#esito').textContent = T('{0} note, {1}', brano.n, ora(brano.durata)) + (brano.autore ? T(', di {0}', brano.autore) : '') + (gbs ? T(', programma: {0}', macchina()) : brano.vgm ? T(', registri originali: {0}', macchina()) : '') + AVVISI.filter(([b]) => brano.avvisi & b).map(([, x]) => '. ' + T(x)).join(''); }
 const macchina = () => MACCHINE[brano?.macchina ?? 1], errore = r => { const [a, ...b] = r.errore.split('\u0000'); return T(a) + b.join(''); };
 const primoBrano = (d, nsf) => { const n = d[nsf ? 6 : 4], p = d[nsf ? 7 : 5]; return p > 0 && p <= n ? p - 1 : 0; };
 // Ogni brano di una raccolta ha i suoi progressi.
@@ -220,7 +226,7 @@ function disegna() {
   }
   if (brano && modo === 1) onde16(y0); else if (brano && modo === 2) loSpartito(y0, pos);
   // Tastiera: note del brano, tasti da premere (giallo), tasti premuti da chi suona (bianco/rosso).
-  const s = ult.s; if (s[2] && +$('#vista').value) seguiStudio(s);
+  const s = ult.s; if (s[2] && +$('#vista').value && ![...diti.values()].some(k => k >= 0)) seguiStudio(s);
   const manca = k => s[2] && (Math.floor(s[6 + (k >> 5)] / 2 ** (k & 31)) & 1);
   for (const nero of [false, true]) for (let k = da; k < a; k++) {
     const t = tasti[k]; if (t.n !== nero) continue; const h = nero ? hT * .6 : hT;
@@ -260,7 +266,7 @@ function riquadro(t, i) {
 $('#play').onclick = () => play();
 $('#capo').onclick = () => { vai(-1.5); manda([13, 0, 0]); };
 $('#barra').oninput = e => { trascina = true; scriviSe($('#tempo'), ora(e.target.value)); vai(+e.target.value); };
-$('#barra').onchange = () => { trascina = false; };
+for (const t of ['change', 'pointerup', 'pointercancel', 'blur']) $('#barra').addEventListener(t, () => { trascina = false; });
 $('#velocita').onchange = e => manda([3, 0, e.target.value / 100]);
 $('#volume').oninput = e => manda([8, 0, +e.target.value]);
 $('#ottava').onchange = e => manda([10, 0, e.target.checked ? 1 : 0]);
@@ -321,7 +327,7 @@ addEventListener('blur', tuttiSu); document.addEventListener('visibilitychange',
 
 // Dopo un clic il pulsante non trattiene lo Spazio; chi usa Tab invece tiene il suo posto.
 let colPuntatore = false;
-addEventListener('pointerdown', () => { colPuntatore = true; }, true); addEventListener('keydown', () => { colPuntatore = false; }, true);
+addEventListener('pointerdown', () => { colPuntatore = mosso = true; }, true); addEventListener('keydown', () => { colPuntatore = false; mosso = true; }, true);
 for (const t of ['click', 'change']) addEventListener(t, e => { if (colPuntatore && e.target.matches?.(t === 'click' ? 'button' : 'select, input')) e.target.blur(); });
 
 // Dita e mouse sulla tastiera disegnata.
@@ -388,8 +394,9 @@ function loSpartito(alto, pos) {
   if (!brano.spartito) {
     const n = brano.note, m = brano.musica, l = [], solo = studio.some(Boolean); for (let i = 0; i < brano.n; i++) if (!n[i * 8 + 7] && (!solo || studio[n[i * 8 + 4]])) l.push({ q: m[i * 3], d: m[i * 3 + 1], k: n[i * 8 + 2], mano: solo ? 0 : m[i * 3 + 2] });
     brano.spartito = componi(l, brano.misure, brano.chiave ?? armatura(l.map(x => x.k)));
+    const o = (brano.n - 1) * 8; brano.tempi = tempi([...brano.misure.map(b => [b[0], b[1]]), ...Array.from({ length: brano.n }, (_, i) => [n[i * 8], m[i * 3]])], m[(brano.n - 1) * 3 + 1] > 0 ? n[o + 1] / m[(brano.n - 1) * 3 + 1] : 0);
   }
-  g.save(); disegnaSpartito(g, W, alto, D, brano.spartito, quarti(brano.misure, pos)); g.restore();
+  g.save(); disegnaSpartito(g, W, alto, D, brano.spartito, quarti(brano.tempi, pos)); g.restore();
 }
 
 // ---- registrazione e WAV ----
@@ -415,13 +422,18 @@ function battuta(p) { const b = brano.battute; if (!b.length) return Math.max(0,
 const estremi = k => brano.battute.length ? [brano.battute[k], brano.battute[k + 1] ?? brano.durata] : [k * 4, Math.min(k * 4 + 4, brano.durata)];
 function segnaProgressi(s) {
   if (!brano || !storia) return; const g = s[4] - contati[0], e = s[5] - contati[1]; contati = [s[4], s[5]];
-  if (g > 0 || e > 0) { storia.segna(battuta(s[0] + .12), Math.max(0, g), Math.max(0, e)); if (allenamento) { allenamento.errori += Math.max(0, e); allenamento.giuste += Math.max(0, g); } conti(); clearTimeout(attesa); attesa = setTimeout(() => storia.salva(), 800); }
+  if (g > 0 || e > 0) { storia.segna(battuta(s[0] + .12), Math.max(0, g), Math.max(0, e)); if (allenamento) { allenamento.errori += Math.max(0, e); allenamento.giuste += Math.max(0, g); } conti(); attesa ||= setTimeout(() => { attesa = 0; salvaStoria(); }, 800); }
   // Il ritorno a inizio battuta dice che un giro è finito.
-  if (allenamento && s[1] && s[0] < ult.s[0] - .05) { const a = allenamento; if (a.giuste && !a.errori) a.puliti++; else if (a.errori) a.puliti = 0; a.errori = a.giuste = 0; if (a.puliti >= 2) { storia.migliora(a.lista[a.i]); a.i++; a.puliti = 0; prossimaDifficile(); } }
+  if (allenamento && s[1] && s[0] < ult.s[0] - .05) { const a = allenamento; if (a.giuste && !a.errori) a.puliti++; else if (a.errori) a.puliti = 0; a.errori = a.giuste = 0; if (!daStudiare(a.lista[a.i])) prossimaDifficile(); /* mano o canali cambiati */ else if (a.puliti >= 2) { storia.migliora(a.lista[a.i]); a.i++; a.puliti = 0; prossimaDifficile(); } }
 }
-let attesa = 0; addEventListener('pagehide', () => storia?.salva());
+addEventListener('pagehide', () => salvaStoria());
+let detto = false;
+function salvaStoria() { if (storia && !storia.salva() && !detto) { detto = true; $('#esito').textContent = T('Progressi non conservati: memoria del browser piena o vietata.'); } }
+// La battuta ha note per chi studia, con le mani e i canali di adesso?
+function daStudiare(k) { const [x, y] = estremi(k), n = brano.note, m = brano.vgm ? 0 : +$('#mani').value; for (let i = 0; i < brano.n; i++) { const o = i * 8; if (n[o] >= y - .02) break; if (n[o] >= x - .001 && !n[o + 7] && (m ? brano.lato(i) === m : studio[n[o + 4]])) return true; } return false; }
 function prossimaDifficile() {
-  const a = allenamento; if (a.i >= a.lista.length) { allenamento = null; ripeti = null; manda([7, 0, 0], [6, 0, 0]); $('#esito').textContent = T('Battute difficili finite.'); storia.salva(); bottoni(); conti(); return; }
+  const a = allenamento; while (a.i < a.lista.length && !daStudiare(a.lista[a.i])) a.i++;
+  if (a.i >= a.lista.length) { allenamento = null; ripeti = null; manda([7, 0, 0], [6, 0, 0]); $('#esito').textContent = T('Battute difficili finite.'); salvaStoria(); bottoni(); conti(); return; }
   const [x, y] = estremi(a.lista[a.i]); ripeti = [x, Math.max(x + .2, y - .02)]; manda([7, 0, 0], [6, 0, ripeti[0]], [7, 0, ripeti[1]], [2, 0, ripeti[0]]); ult.s[0] = x; $('#esito').textContent = T('Battuta {0}: due volte senza errori per passare oltre.', a.lista[a.i] + 1); bottoni(); conti();
 }
 function conti() {
@@ -431,15 +443,20 @@ function conti() {
 $('#allena').onclick = () => {
   if (allenamento) { allenamento = null; ripeti = null; manda([7, 0, 0], [6, 0, 0]); bottoni(); conti(); return; }
   if (!studia()) { if (brano.vgm) { const i = brano.melodia.findIndex(Boolean); studio[Math.max(0, i)] = true; manda([9, Math.max(0, i), 1]); pannelli(); } else { $('#mani').value = '1'; $('#mani').onchange({ target: $('#mani') }); } }
-  allenamento = { lista: storia.difficili().slice(0, 10), i: 0, puliti: 0, errori: 0, giuste: 0 }; prossimaDifficile(); if (!vuole) play(true);
+  allenamento = { lista: storia.difficili().slice(0, 10), i: 0, puliti: 0, errori: 0, giuste: 0 }; prossimaDifficile(); if (allenamento && !vuole) play(true);
 };
-$('#azzera').onclick = () => { storia?.azzera(); allenamento = null; conti(); $('#esito').textContent = T('Progressi azzerati.'); };
+$('#azzera').onclick = () => { storia?.azzera(); if (allenamento) { allenamento = null; ripeti = null; manda([7, 0, 0], [6, 0, 0]); bottoni(); } conti(); $('#esito').textContent = T('Progressi azzerati.'); };
 
 // ---- lingua, uso senza rete ----
 $('#lingua').value = lingua();
 $('#lingua').onchange = e => { cambiaLingua(e.target.value); insiemi(); $('#soglia').options[0].textContent = $('#numero').options[0].textContent = T('Automatico'); for (const o of [...$('#soglia').options].slice(1)) o.textContent = nomeTasto(+o.value); $('#registra').textContent = T(nastro.attivo ? 'Ferma' : 'Registra'); $('#lega').textContent = T(legando ? 'Fine' : 'Scegli i tasti del computer');
   $('#nastroTesto').textContent = diNastro(); if (demo && !gbs) $('#titolo').textContent = T(demo);
-  if (brano) { pannelli(); parti(); bottoni(); conti(); if (gbs) for (const o of $('#quale').options) o.textContent = T('{0} di {1}', +o.value + 1, $('#quale').options.length); $('#esito').textContent = T('{0} note, {1}', brano.n, ora(brano.durata)); } };
-if (isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(x => console.warn('uso senza rete non disponibile:', x.message));
+  if (brano) { pannelli(); parti(); bottoni(); conti(); if (gbs) for (const o of $('#quale').options) o.textContent = T('{0} di {1}', +o.value + 1, $('#quale').options.length); esito(); } };
+// Una versione nuova prende posto solo se chi guarda non ha ancora toccato niente; altrimenti alla prossima apertura.
+if (isSecureContext && 'serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, prima = !!sw.controller, passa = w => { if (prima && !mosso) w.postMessage('adesso'); };
+  sw.addEventListener('controllerchange', () => { if (prima && !mosso) location.reload(); });
+  sw.register('sw.js').then(r => { if (r.waiting) passa(r.waiting); r.onupdatefound = () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') passa(w); }); }; }).catch(x => console.warn('uso senza rete non disponibile:', x.message));
+}
 
 pannelli(); tastiera(); await prova('prova.mid'); disegna();

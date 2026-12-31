@@ -139,6 +139,16 @@ pub fn Motore.conta(mut m: Motore) {
     let k = m.battuta_dopo(std.num.max(m.pos, 0.0))
     let b = m.b.misure[if k > 0 { k - 1 } else { 0 }]
     let colpi = std.num.max((b.lunga / b.battito + 0.01).to_u64(), 1)
+    m.ogni = colpi
+    // Brano in levare (prima battuta più corta): una battuta intera, poi i colpi prima del levare.
+    if k <= 1 && m.b.misure.len() > 1 && m.pos <= 0.0 {
+        let c = m.b.misure[1]
+        if c.battito == b.battito && c.lunga > b.lunga {
+            let interi = (c.lunga / c.battito + 0.01).to_u64()
+            m.ogni = interi
+            colpi = interi * 2 - colpi
+        }
+    }
     m.colpi = colpi
     m.fatti = 0
     m.passo_conto = b.battito * b.quarto
@@ -153,7 +163,7 @@ pub fn Motore.conta(mut m: Motore) {
 pub fn Motore.contando(mut m: Motore) -> bool {
     if m.resto <= 0.0 { return false }
     if m.fatti < m.colpi && m.totale - m.resto >= m.fatti.to_f64() * m.passo_conto {
-        m.clic.batti(m.fatti == 0)
+        m.clic.batti(m.fatti % m.ogni == 0)
         m.fatti += 1
     }
     m.resto -= m.vel / 48000.0

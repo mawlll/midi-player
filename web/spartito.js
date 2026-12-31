@@ -12,26 +12,34 @@ export function armatura(tasti) {
   const c = new Array(12).fill(0); for (const k of tasti) c[k % 12]++;
   let m = -1, r = 0; for (const sf of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) { const a = alterate(sf); let s = 0; for (let l = 0; l < 7; l++) s += c[(LETTERE[l] + a[l] + 12) % 12]; if (s > m) { m = s; r = sf; } } return r;
 }
-const VALORI = [4, 3, 2, 1.5, 1, .75, .5, 1 / 3, .25, 1 / 6], VIC = 1e-3;
-const griglia = q => { const b = Math.floor(q + VIC), f = q - b, a = Math.round(f * 4) / 4, t = Math.round(f * 3) / 3; return b + (Math.abs(f - t) + .02 < Math.abs(f - a) ? t : a); };
+const VALORI = [4, 3, 2, 1.5, 1, .75, 2 / 3, .5, 1 / 3, .25, 1 / 6], VIC = 1e-3, vale = (a, b) => Math.abs(a - b) < VIC;
+const terzo = q => { const f = (q - Math.floor(q + VIC)) * 3; return f > .01 && Math.abs(f - Math.round(f)) < .01; }, DUE = 2 / 3, terzina = v => vale(v, DUE) || vale(v, 1 / 3) || vale(v, 1 / 6);
+const arrotonda = (q, g) => { const b = Math.floor(q + VIC); return b + Math.round((q - b) * g) / g; };
+// Ogni quarto è tutto a sedicesimi o tutto a terzine: decide chi sbaglia meno sugli attacchi.
+function griglie(note) {
+  const e = new Map(); for (const x of note) { const b = Math.floor(x.q + VIC), s = e.get(b) ?? [0, 0]; s[0] += Math.abs(x.q - arrotonda(x.q, 4)); s[1] += Math.abs(x.q - arrotonda(x.q, 3)) + .02; e.set(b, s); }
+  return q => { const s = e.get(Math.floor(q + VIC)); return arrotonda(q, s && s[1] < s[0] ? 3 : 4); };
+}
 // Divide una durata in valori scrivibili, senza passare la stanghetta.
-function spezza(q0, q1, misure) {
+function spezza(q0, q1, misure, pausa) {
   const r = []; let q = q0, guardia = 0;
   while (q1 - q > VIC && guardia++ < 400) {
     const b = misura(misure, q), fine = Math.min(q1, b ? b[1] + b[2] : q1), d = fine - q; if (d < VIC) { q = fine + VIC; continue; }
-    const f = q - Math.floor(q + VIC), v = VALORI.find(x => x <= d + VIC && (x < 1 || f < VIC || x <= 1)) ?? d; r.push([q, v]); q += v;
+    const f = q - Math.floor(q + VIC), v = VALORI.find(x => x <= d + VIC && (x <= 1 || f < VIC) && !(pausa && x === 3) && (x === DUE ? terzo(q) || terzo(q + x) : !terzo(q) || terzina(x))) ?? d; r.push([q, v]); q += v;
   } return r;
 }
 function misura(m, q) { let lo = 0, hi = m.length; while (lo < hi) { const k = (lo + hi) >> 1; if (m[k][1] <= q + VIC) lo = k + 1; else hi = k; } return m[lo - 1]; }
 // note: [{ q, d, k, mano }] in quarti. misure: [secondi, quarti, lunghezza, battito].
 export function componi(note, misure, sf) {
   const righe = [0, 1].map(r => {
-    const mie = note.filter(x => (x.mano ? (x.mano === 1 ? x.k < 53 : x.k <= 67) : x.k < 60) === (r === 1)), acc = new Map();
+    const mie = note.filter(x => (x.mano ? (x.mano === 1 ? x.k < 53 : x.k <= 67) : x.k < 60) === (r === 1)), acc = new Map(), griglia = griglie(mie);
     for (const x of mie) { const q = griglia(x.q), a = acc.get(q) ?? { q, fine: 0, k: new Set() }; a.k.add(x.k); a.fine = Math.max(a.fine, griglia(x.q + x.d)); acc.set(q, a); }
     const l = [...acc.values()].sort((a, b) => a.q - b.q), segni = []; let ora = 0; const ultimo = misure.at(-1), fine = ultimo ? ultimo[1] + ultimo[2] : 0;
-    const pausa = (a, b) => { for (const [q, v] of spezza(a, b, misure)) segni.push({ q, v, k: null }); };
+    const pausa = (a, b) => { // una battuta tutta vuota ha un segno solo, in ogni metro
+      let q = a, guardia = 0; while (b - q > VIC && guardia++ < 20000) { const m = misura(misure, q), z = m ? Math.min(b, m[1] + m[2]) : b; if (z - q < VIC) { q = z + VIC * 2; continue; } if (m && vale(q, m[1]) && vale(z, m[1] + m[2])) segni.push({ q, v: m[2], k: null, intera: true }); else for (const [s, v] of spezza(q, z, misure, true)) segni.push({ q: s, v, k: null }); q = z; }
+    };
     l.forEach((x, i) => {
-      const poi = l[i + 1]?.q ?? fine; let f = Math.min(x.fine, poi); if (f - x.q < .25 || poi - f <= .26) f = Math.min(poi, Math.max(f, x.q + Math.min(1, poi - x.q))); if (f - x.q < VIC) f = x.q + .25;
+      const poi = l[i + 1]?.q ?? fine; let f = Math.min(x.fine, poi); const tondo = Math.ceil(f - VIC); if (tondo <= poi && tondo - f <= .13 * (tondo - x.q)) f = tondo; if (poi - f <= Math.max(.26, .12 * (poi - x.q))) f = poi; else if (f - x.q < .25) f = Math.min(poi, Math.max(f, griglia(x.q + Math.min(1, poi - x.q)))); if (f - x.q < VIC) f = x.q + .25;
       if (x.q - ora > VIC) pausa(ora, x.q);
       const k = [...x.k].sort((a, b) => a - b), p = spezza(x.q, f, misure); p.forEach(([q, v], j) => segni.push({ q, v, k, lega: j < p.length - 1, seguito: j > 0 })); ora = f;
     });
@@ -41,13 +49,18 @@ export function componi(note, misure, sf) {
       if (!s.k) continue; const b = misura(misure, s.q); if (b !== bat) { bat = b; stato = new Map(); }
       s.t = s.k.map(k => { const { g, s: al } = scrittura(k, sf), c = stato.get(g) ?? a0[((g % 7) + 7) % 7], mostra = al !== c && !s.seguito; if (!s.seguito) stato.set(g, al); return { g, al, mostra, k }; });
     }
-    // Ottavi e sedicesimi dello stesso quarto stanno sotto una travatura.
-    let g = null; for (const s of segni) { if (s.k && s.v < 1 - VIC && g && Math.floor(g[0].q + VIC) === Math.floor(s.q + VIC)) g.push(s); else g = s.k && s.v < 1 - VIC ? [s] : null; if (g) s.gruppo = g; }
+    // Ottavi e sedicesimi dello stesso tempo stanno sotto una travatura.
+    const trave = s => s.k && s.v < 1 - VIC && !vale(s.v, DUE), dove = s => { const b = misura(misure, s.q); return b ? b[1] * 100 + Math.floor((s.q - b[1] + VIC) / (b[3] === .5 && b[2] % 1.5 === 0 ? 1.5 : 1)) : 0; };
+    let g = null, luogo; for (const s of segni) { if (trave(s) && g && luogo === dove(s)) g.push(s); else { g = trave(s) ? [s] : null; if (g) luogo = dove(s); } if (g) s.gruppo = g; }
+    // Terzine: dal quarto in cui cominciano a quello in cui i conti tornano.
+    let z = null; for (const s of segni) { if (!z && terzina(s.v) && !terzo(s.q)) z = { da: s.q, a: s.q, n: 0 }; if (!z) continue; z.a = s.q + s.v; z.n++; if (!terzo(z.a)) { if (z.n > 1) (segni.terzine ??= []).push(z); z = null; } }
     return segni;
   });
   return { righe, misure, sf };
 }
-export const quarti = (misure, t) => { let lo = 0, hi = misure.length; while (lo < hi) { const k = (lo + hi) >> 1; if (misure[k][0] <= t) lo = k + 1; else hi = k; } const i = Math.max(0, lo - 1), b = misure[i], p = misure[i + 1]; if (!b) return 0; const passo = p ? (p[0] - b[0]) / b[2] : i ? (b[0] - misure[i - 1][0]) / misure[i - 1][2] : .5; return b[1] + (t - b[0]) / (passo || .5); };
+// Secondi in quarti: punti sicuri presi da battute e note, così anche i rallentando tornano. `coda`: secondi per quarto dopo l'ultimo punto.
+export function tempi(coppie, coda) { const r = []; for (const [t, q] of coppie.sort((a, b) => a[0] - b[0] || a[1] - b[1])) if (!r.length || t > r.at(-1)[0] + 1e-4 && q > r.at(-1)[1] + 1e-4) r.push([t, q]); const u = r.at(-1), p = r.at(-2); r.coda = coda > 0 ? coda : p ? (u[0] - p[0]) / (u[1] - p[1]) : .5; return r; }
+export function quarti(m, t) { let lo = 0, hi = m.length; while (lo < hi) { const k = (lo + hi) >> 1; if (m[k][0] <= t) lo = k + 1; else hi = k; } const i = Math.max(0, lo - 1), a = m[i], b = m[i + 1]; if (!a) return 0; return a[1] + (t - a[0]) / (b ? (b[0] - a[0]) / (b[1] - a[1]) : m.coda); }
 
 const chiaveSol = (c, x, y, s) => { // y = linea del sol
   c.lineWidth = s * .2; c.beginPath(); c.moveTo(x + s * .15, y + s * .05); c.bezierCurveTo(x - s * .1, y - s * .75, x + s * 1.25, y - s * .75, x + s * 1.2, y + s * .15); c.bezierCurveTo(x + s * 1.1, y + s * 1.15, x - s * .95, y + s * 1.25, x - s * .95, y - s * .1);
@@ -61,8 +74,8 @@ function alterazione(c, al, x, y, s) {
   c.lineWidth = Math.max(1.2, s * .24); const l = al ? .5 : .2; c.beginPath(); for (const d of [-.42, .42]) { c.moveTo(x - s * l, y + s * (d + l * .3)); c.lineTo(x + s * l, y + s * (d - l * .3)); } c.stroke();
 }
 function pausaSegno(c, v, x, y, s) { // y = linea di mezzo
-  if (v >= 3 - VIC) { c.fillRect(x - s * .6, y - s, s * 1.2, s * .5); } else if (v >= 1.5) { if (v >= 2 - VIC) c.fillRect(x - s * .6, y - s * .5, s * 1.2, s * .5); else quarto(); } else if (v >= .99) quarto(); else for (let i = 0; i < (v < .3 ? 2 : 1); i++) { c.lineWidth = s * .14; c.beginPath(); c.arc(x - s * .3 - i * s * .15, y - s * .4 + i * s, s * .22, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - s * .3 - i * s * .15, y - s * .25 + i * s); c.quadraticCurveTo(x + s * .1, y - s * .15 + i * s, x + s * .4, y - s * .55); c.lineTo(x - s * .1, y + s * 1.4); c.stroke(); }
-  if ([3, 1.5, .75].some(p => Math.abs(p - v) < VIC)) { c.beginPath(); c.arc(x + s * .9, y - s * .3, s * .17, 0, 7); c.fill(); }
+  if (v >= 4 - VIC) { c.fillRect(x - s * .6, y - s, s * 1.2, s * .5); } else if (v >= 1.5) { if (v >= 2 - VIC) c.fillRect(x - s * .6, y - s * .5, s * 1.2, s * .5); else quarto(); } else if (v >= .99) quarto(); else for (let i = 0; i < (v < .3 ? 2 : 1); i++) { c.lineWidth = s * .14; c.beginPath(); c.arc(x - s * .3 - i * s * .15, y - s * .4 + i * s, s * .22, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - s * .3 - i * s * .15, y - s * .25 + i * s); c.quadraticCurveTo(x + s * .1, y - s * .15 + i * s, x + s * .4, y - s * .55); c.lineTo(x - s * .1, y + s * 1.4); c.stroke(); }
+  if ([1.5, .75].some(p => Math.abs(p - v) < VIC)) { c.beginPath(); c.arc(x + s * .9, y - s * .3, s * .17, 0, 7); c.fill(); }
   function quarto() { c.lineWidth = s * .26; c.beginPath(); c.moveTo(x - s * .25, y - s * 1.5); c.lineTo(x + s * .35, y - s * .7); c.lineTo(x - s * .25, y); c.lineTo(x + s * .4, y + s * .8); c.quadraticCurveTo(x - s * .6, y + s * .4, x, y + s * 1.5); c.stroke(); }
 }
 // Disegna nel rettangolo 0,0-w,h; `q` è la posizione in quarti.
@@ -74,13 +87,13 @@ export function disegnaSpartito(c, w, h, D, p, q) {
   const daQ = q - (qui - testa) / px - 1, aQ = q + (w - qui) / px + 1;
   c.save(); c.beginPath(); c.rect(testa, 0, w, h); c.clip();
   c.fillStyle = '#ffd34d99'; c.fillRect(qui - s * .7, cime[0] - 2 * s, s * 1.4, 18 * s); c.fillStyle = '#16191d'; c.font = `${s * 1.3}px system-ui`; c.textAlign = 'left';
-  p.misure.forEach((b, i) => { const x = X(b[1]) - s * 1.05; if (x < testa || x > w) return; c.fillRect(x, cime[0], Math.max(1, D), 14 * s); c.fillText(i + 1, x + s * .3, cime[0] - s * 1.6); });
+  p.misure.forEach((b, i) => { const x = X(b[1]) - s * 1.05; if (x < testa || x > w) return; c.fillRect(x, cime[0], Math.max(1, D), 14 * s); const prima = p.misure[i - 1], tempo = !prima || prima[2] !== b[2] || prima[3] !== b[3] ? [Math.round(b[2] / b[3]), Math.round(4 / b[3])] : null; c.fillText(i + 1 + (tempo && i ? `  ${tempo.join('/')}` : ''), x + s * .3, cime[0] - s * 1.6); if (tempo && !i) { c.font = `800 ${s * 2.3}px serif`; c.textAlign = 'center'; for (const t of cime) tempo.forEach((n, j) => c.fillText(n, x - s * 1.6, t + s * (1.85 + 2 * j))); c.font = `${s * 1.3}px system-ui`; c.textAlign = 'left'; } });
   p.righe.forEach((segni, r) => {
     let lo = 0, hi = segni.length; while (lo < hi) { const m = (lo + hi) >> 1; if (segni[m].q < daQ - 4) lo = m + 1; else hi = m; }
     const fatti = new Set();
     for (let i = lo; i < segni.length && segni[i].q < aQ; i++) {
       const z = segni[i], viva = z.k && q >= z.q - .02 && q < z.q + z.v, x = X(z.q); c.fillStyle = c.strokeStyle = viva ? '#c2185b' : '#16191d';
-      if (!z.k) { pausaSegno(c, z.v, x, cime[r] + 2 * s, s); continue; }
+      if (!z.k) { pausaSegno(c, z.intera ? 4 : z.v, z.intera ? x + (z.v * px - 2 * s) / 2 : x, cime[r] + 2 * s, s); continue; }
       const mezzo = r ? 22 : 34, gr = z.gruppo ?? [z], media = gr.reduce((a, n) => a + n.t[0].g + n.t.at(-1).g, 0) / gr.length / 2, su = media < mezzo, vuota = z.v >= 2 - VIC;
       let col = 0; z.t.forEach((n, j) => { // teste, tagli addizionali, alterazioni
         const y = Y(r, n.g), vicina = j && n.g - z.t[j - 1].g === 1 && !z.t[j - 1].spostata; n.spostata = !!vicina; const xx = x + (vicina ? s * 1.15 : 0);
@@ -93,11 +106,11 @@ export function disegnaSpartito(c, w, h, D, p, q) {
       if (z.v >= 4 - VIC) continue;
       const gx = su ? x + s * .56 : x - s * .56, cima = su ? Math.min(...gr.map(n => Y(r, n.t.at(-1).g))) - 3.4 * s : Math.max(...gr.map(n => Y(r, n.t[0].g))) + 3.4 * s;
       c.lineWidth = Math.max(1, s * .13); c.beginPath(); c.moveTo(gx, Y(r, su ? z.t[0].g : z.t.at(-1).g)); c.lineTo(gx, cima); c.stroke();
-      if (z.v >= 1 - VIC) continue; const code = n => n.v < .3 && Math.abs(n.v - 1 / 3) > VIC ? 2 : 1, segno = su ? 1 : -1;
+      if (z.v >= 1 - VIC || vale(z.v, DUE)) continue; const code = n => n.v < .3 && Math.abs(n.v - 1 / 3) > VIC ? 2 : 1, segno = su ? 1 : -1;
       if (gr.length === 1) { for (let n = 0; n < code(z); n++) { c.lineWidth = s * .22; c.beginPath(); c.moveTo(gx, cima + segno * n * s * .9); c.quadraticCurveTo(gx + s * .2, cima + segno * (n * .9 + .9) * s, gx + s * .9, cima + segno * (n * .9 + 1.7) * s); c.stroke(); } }
-      else if (!fatti.has(gr)) { fatti.add(gr); c.fillStyle = '#16191d'; const dx = su ? s * .56 : -s * .56; for (let n = 0; n < 2; n++) for (let j = 0; j < gr.length - (n ? 0 : 1); j++) { if (n && code(gr[j]) < 2) continue; const a = X(gr[j].q) + dx, seg = n ? (gr[j + 1] && code(gr[j + 1]) === 2 ? X(gr[j + 1].q) + dx : j && code(gr[j - 1]) === 2 ? a : a + (j === gr.length - 1 ? -s : s)) : X(gr[j + 1].q) + dx; c.fillRect(Math.min(a, seg), cima + (su ? n * s * .8 : -n * s * .8 - s * .45), Math.abs(seg - a), s * .45); }
-        if (gr.some(n => Math.abs(n.v - 1 / 3) < VIC)) { c.font = `italic ${s * 1.3}px serif`; c.textAlign = 'center'; c.fillText('3', (X(gr[0].q) + X(gr.at(-1).q)) / 2 + dx, su ? cima - s * .4 : cima + s * 1.4); c.font = `${s * 1.3}px system-ui`; c.textAlign = 'left'; } }
+      else if (!fatti.has(gr)) { fatti.add(gr); c.fillStyle = '#16191d'; const dx = su ? s * .56 : -s * .56; for (let n = 0; n < 2; n++) for (let j = 0; j < gr.length - (n ? 0 : 1); j++) { if (n && code(gr[j]) < 2) continue; const a = X(gr[j].q) + dx, seg = n ? (gr[j + 1] && code(gr[j + 1]) === 2 ? X(gr[j + 1].q) + dx : j && code(gr[j - 1]) === 2 ? a : a + (j === gr.length - 1 ? -s : s)) : X(gr[j + 1].q) + dx; c.fillRect(Math.min(a, seg), cima + (su ? n * s * .8 : -n * s * .8 - s * .45), Math.abs(seg - a), s * .45); } }
     }
+    c.fillStyle = '#16191d'; c.font = `italic 700 ${s * 1.4}px serif`; c.textAlign = 'center'; for (const t of segni.terzine ?? []) if (t.a > daQ && t.da < aQ) c.fillText('3', (X(t.da) + X(t.a - (t.a - t.da) / 3)) / 2, cime[r] - s * .5 + (r ? 6 * s : 0)); c.font = `${s * 1.3}px system-ui`; c.textAlign = 'left';
   });
   c.restore(); c.fillStyle = c.strokeStyle = '#16191d'; chiaveSol(c, s * 2.4, cime[0] + 3 * s, s); chiaveFa(c, s * 2.4, cime[1] + s, s);
   c.fillRect(0, cime[0], 2 * D, 14 * s); const segniSol = p.sf > 0 ? [38, 35, 39, 36, 33, 37, 34] : [34, 37, 33, 36, 32, 35, 31];

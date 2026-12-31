@@ -2,7 +2,7 @@
   "name": "midi-player",
   "version": "1.0.0",
   "private": true,
-  "description": "Falling-notes player for MIDI, VGM and Game Boy GBS files, with a sound engine written in Blood and compiled to WebAssembly",
+  "description": "Falling-notes player for MIDI, VGM, GBS and NSF files, with a sound engine written in Blood and compiled to WebAssembly",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "engines": { "node": ">=20" },

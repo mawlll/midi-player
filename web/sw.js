@@ -1,13 +1,11 @@
-// Per usare la pagina anche senza rete: ogni file si chiede prima al server, la copia serve solo se non risponde.
-const CASSA = 'midi-player';
-const FILE = ['./', 'stile.css', 'pagina.js', 'motore.js', 'motore.wasm', 'voce.js', 'pixel.js', 'registra.js', 'dita.js', 'progressi.js', 'spartito.js', 'lingua.js', 'manifesto.webmanifest', 'icona.svg', 'icona-192.png', 'icona-512.png', 'prova.mid', 'prova.vgm', 'prova.gbs', 'prova.nsf', 'prova-nes.vgm', 'prova-sms.vgm', 'prova-md.vgm'];
-addEventListener('install', e => { skipWaiting(); e.waitUntil(caches.open(CASSA).then(c => Promise.all(FILE.map(f => c.add(new Request(f, { cache: 'no-cache' })))))); });
-addEventListener('activate', e => e.waitUntil(clients.claim()));
+// Per usare la pagina anche senza rete. Ogni versione ha la sua cassa, riempita per intero: mai file di due versioni insieme.
+// VERSIONE è l'impronta dei file di questa cartella: la scrive `node prove/versione.mjs`.
+const VERSIONE = '1b4c65b1cd1984ae', CASSA = 'midi-player-' + VERSIONE;
+const FILE = ['./', 'stile.css', 'pagina.js', 'motore.js', 'motore.wasm', 'voce.js', 'pixel.js', 'registra.js', 'dita.js', 'progressi.js', 'spartito.js', 'lingua.js', 'manifesto.webmanifest', 'icona.svg', 'icona-192.png', 'icona-512.png', 'icona-piena.png', 'prova.mid', 'prova.vgm', 'prova.gbs', 'prova.nsf', 'prova-nes.vgm', 'prova-sms.vgm', 'prova-md.vgm'];
+addEventListener('install', e => e.waitUntil(caches.open(CASSA).then(c => c.addAll(FILE.map(f => new Request(f, { cache: 'reload' })))).catch(async x => { await caches.delete(CASSA); throw x; })));
+addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('midi-player') && n !== CASSA).map(n => caches.delete(n))))));
+addEventListener('message', e => { if (e.data === 'adesso') skipWaiting(); });
 addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith((async () => {
-    const c = await caches.open(CASSA), chiave = u.pathname;
-    try { const r = await fetch(e.request); if (r.ok && r.status === 200) e.waitUntil(c.put(chiave, r.clone())); return r; }
-    catch (x) { const r = await c.match(chiave); if (r) return r; throw x; }
-  })());
+  e.respondWith(caches.open(CASSA).then(async c => await c.match(u.pathname.replace(/index\.html$/, '')) ?? fetch(e.request)));
 });

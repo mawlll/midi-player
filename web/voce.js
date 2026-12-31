@@ -19,7 +19,7 @@ class Voce extends AudioWorkletProcessor {
   ricevi(m) {
     const e = this.e;
     if (m.tracce !== undefined) { this.tr = Math.min(16, m.tracce); if (this.h) e.sy_mot_set(this.h, 21, 0, this.tr ? 1 : 0); return; }
-    if (m.apri) {
+    if (m.apri) { this.id = m.id;
       const d = m.apri, p = e.blood_alloc(d.length, 16) >>> 0, q = e.blood_alloc(40, 16) >>> 0;
       if (!p || !q) throw new Error('memoria finita');
       new Uint8Array(e.memory.buffer, p, d.length).set(d);
@@ -38,7 +38,7 @@ class Voce extends AudioWorkletProcessor {
       e.sy_mot_rendi(this.h, this.p, c.length);
       if (this.mem !== e.memory.buffer) this.viste();
       for (const u of uscita) for (let i = 0; i < c.length; i++) u[i] = this.camp[i];
-      if (this.giro-- <= 0) { this.giro = 5; e.sy_mot_stato(this.h, this.q, 11); const s = this.st.slice(), o = this.tr ? this.onde(this.tr) : undefined; this.port.postMessage({ t: currentTime + c.length / sampleRate, s, o }); }
+      if (this.giro-- <= 0) { this.giro = 5; e.sy_mot_stato(this.h, this.q, 11); const s = this.st.slice(), o = this.tr ? this.onde(this.tr) : undefined; this.port.postMessage({ t: currentTime + c.length / sampleRate, s, o, id: this.id }); }
     } catch (x) { this.guasto(x); }
     return true;
   }

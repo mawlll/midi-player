@@ -42,8 +42,8 @@ The `web` folder is a plain static site, so any web server can host it. Outside 
 ## Playing along
 
 - **MIDI keyboards and digital pianos**, over USB, or Bluetooth if your system pairs them. The sustain pedal works. The browser must support Web MIDI: Chrome, Edge and Firefox do, Safari does not.
-- **Computer keys**: two octaves from the start. In the settings (Impostazioni) you can bind any key to any note.
-- **Mouse or fingers** on the keyboard on screen. On a phone choose 1 or 2 octaves in *Tasti* to get wide keys.
+- **Computer keys**: two octaves from the start. In the Settings you can bind any key to any note.
+- **Mouse or fingers** on the keyboard on screen. On a phone choose 1 or 2 octaves in *Keys* to get wide keys.
 
 Acoustic instruments cannot be used: the program does not listen through the microphone.
 
@@ -59,9 +59,9 @@ Acoustic instruments cannot be used: the program does not listen through the mic
 
 - **Falling notes** on the keyboard.
 - **Channels**: the live waveform, volume and note of each channel.
-- **Score**: a scrolling grand staff, for MIDI files. Rhythms are rounded to sixteenths and triplets, so a file played by hand is written only roughly.
+- **Score**: a scrolling grand staff, for MIDI files. Rhythms are rounded to sixteenths and triplets, so a file played by hand is written only roughly. There is one voice per hand: a held note is shortened when the same hand plays another.
 
-Any song can be saved as a WAV file. On a phone, add the page to the home screen; after the first visit it also works offline.
+Songs up to 20 minutes, at the chosen speed, can be saved as WAV files. On a phone, add the page to the home screen; after the first visit it also works offline.
 
 ## Sounds
 

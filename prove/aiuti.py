@@ -34,6 +34,12 @@ with sync_playwright() as p:
     g.keyboard.press('KeyP'); g.keyboard.press('KeyO'); att(1200); va('2 sbagliate' in testo('#conti') and 'Battute difficili: 1' in testo('#conti'), 'progressi: ' + testo('#conti'))
     va(g.evaluate("localStorage.getItem('progressi')") is not None, 'progressi conservati')
     if not FERMO: g.click('#allena'); att(300); vero('Battuta 1' in testo('#esito') and testo('#ripeti') == 'Togli ripetizione', testo('#esito')); g.click('#allena'); vero(testo('#ripeti') == 'Ripeti da qui', 'ripetizione tolta')
+    # Azzera durante la ripetizione: via anche il giro.
+    if not FERMO: g.click('#allena'); att(200); g.click('#azzera'); vero(testo('#ripeti') == 'Ripeti da qui' and testo('#allena') != 'Smetti di ripetere', 'azzera: anche la ripetizione finisce'); g.keyboard.press('KeyP'); g.keyboard.press('KeyO'); att(200)
+    # Cambio di brano subito dopo gli errori: conservati nel brano giusto, niente in quello nuovo.
+    pr = lambda: g.evaluate("JSON.parse(localStorage.getItem('progressi')||'{}')"); g.select_option('#esempi', 'prova.gbs'); att(700); va(len(pr()) == 1, f'cambio brano: progressi di un brano solo ({len(pr())})'); g.select_option('#esempi', 'prova.mid'); att(600); va('2 sbagliate' in testo('#conti'), 'e restano nel brano giusto: ' + testo('#conti'))
+    # Barra trascinata e riportata al punto di partenza: non resta bloccata.
+    g.evaluate("()=>{const b=document.querySelector('#barra');b.dispatchEvent(new Event('input'));b.dispatchEvent(new Event('pointerup'))}"); g.select_option('#mani', '0'); g.click('#play'); att(1800); a = pos(); att(500); va(pos() > a, 'barra lasciata dove era: riprende a correre'); vai(g.evaluate("+document.querySelector('#barra').max") - .3); att(2500); va(testo('#play') == 'Suona', 'fine brano: pulsante Suona'); g.click('#play'); att(700); va(testo('#play') == 'Pausa', 'dopo la fine riparte: ' + testo('#play')); g.click('#play')
     g.reload(); g.wait_for_selector('#play:enabled'); g.click('#impo'); va('2 sbagliate' in testo('#conti'), 'progressi ritrovati dopo la ricarica'); g.click('#azzera') if not FERMO else None; vero('nessuna prova' in testo('#conti'), 'progressi azzerati')
     # Conto iniziale e metronomo
     g.check('#conto'); g.check('#metro'); g.click('#play'); att(400); a = pos(); va(a == 0, 'conto iniziale: il brano aspetta'); att(3500); va(pos() > .5, f'poi parte: {pos():.1f}'); g.click('#play'); g.uncheck('#conto'); g.uncheck('#metro')
@@ -56,6 +62,7 @@ with sync_playwright() as p:
     # Inglese
     g.select_option('#esempi', 'prova.mid'); att(500)
     g.select_option('#lingua', 'en'); att(200); vero(testo('#play') == 'Play' and 'Mute' in testo('#canali') and testo('#impo') == 'Settings', 'inglese'); foto('inglese'); resti = g.evaluate("""async()=>{const m=await import('./lingua.js');return document.body.innerText.split('\\n').map(x=>x.trim()).filter(x=>x&&!m.manca(x)&&/[a-z]{4}/.test(x)&&m.t(x)!==x)}"""); vero(not resti, f'niente italiano rimasto: {resti[:8]}')
+    g.select_option('#esempi', 'prova.nsf'); att(700); x = testo('#esito'); g.select_option('#lingua', 'it'); att(200); y = testo('#esito'); vero('programma' in y and 'program:' in x, f'cambio lingua: autore e macchina restano ({y})'); g.select_option('#lingua', 'en'); g.select_option('#esempi', 'prova.mid'); att(500)
     g.reload(); g.wait_for_selector('#play:enabled'); vero(testo('#play') == 'Play' and 'Four channels' in testo('#titolo'), 'lingua ricordata: ' + testo('#titolo')); g.click('#impo'); g.select_option('#lingua', 'it')
     # Senza rete: il server si spegne davvero.
     ok = g.evaluate("navigator.serviceWorker?Promise.race([navigator.serviceWorker.ready.then(()=>true),new Promise(r=>setTimeout(r,15000,false))]):false")
@@ -69,5 +76,14 @@ with sync_playwright() as p:
     m = b.new_context(viewport={'width': 390, 'height': 760}, locale='it-IT', device_scale_factor=2).new_page(); m.on('pageerror', lambda x: err.append(str(x))); m.goto(U); m.wait_for_selector('#play:enabled')
     for v in ['0', '1', '2']: m.select_option('#modo', v); m.wait_for_timeout(300); m.screenshot(path=QUI + '/prove/foto/' + SIG + nome + f'-tel{v}.png')
     o = m.evaluate("[document.documentElement.scrollWidth,document.querySelector('#rullo').getBoundingClientRect().height]"); vero(o[0] <= 390 and o[1] > 250 and m.is_hidden('#ripeti'), f'telefono: rullo alto {o[1]:.0f}, ripetizione nelle impostazioni')
+    # Versione nuova del sito: chi torna passa a quella nuova, tutta insieme.
+    import tempfile
+    copia = tempfile.mkdtemp(); shutil.copytree(QUI + '/web', copia + '/web'); shutil.copytree(QUI + '/prove', copia + '/prove', ignore=shutil.ignore_patterns('foto', 'locale')); shutil.copy(QUI + '/avvia.mjs', copia); P2 = str(int(PORTA) + 1)
+    s2 = subprocess.Popen([nodo, copia + '/avvia.mjs'], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': P2, 'TETTO': '5000'}); time.sleep(1); n = b.new_context(locale='it-IT').new_page(); n.on('pageerror', lambda x: err.append(str(x))); U2 = f'http://127.0.0.1:{P2}/'
+    n.goto(U2); n.evaluate("navigator.serviceWorker.ready.then(()=>1)"); n.reload(); n.wait_for_selector('#play:enabled')
+    for f, x, y in [('index.html', '<title>', '<title>NUOVA '), ('lingua.js', "'Suona': 'Play'", "'Suona': 'Go'")]:
+        q = pathlib.Path(copia + '/web/' + f); t = q.read_text(encoding='utf8'); assert x in t, f; q.write_text(t.replace(x, y, 1), encoding='utf8', newline='\n')
+    subprocess.run([nodo, copia + '/prove/versione.mjs'], check=True, stdout=subprocess.DEVNULL); s2.kill(); s2.wait(); s2 = subprocess.Popen([nodo, copia + '/avvia.mjs'], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': P2, 'TETTO': '5000'}); time.sleep(1)
+    n.reload(); n.wait_for_timeout(3500); n.wait_for_selector('#play:enabled'); x = n.evaluate("Promise.all([import('./lingua.js'),caches.keys()]).then(([l,k])=>[document.title,l.EN?.Suona??'',k.length])"); vero('NUOVA' in x[0] and x[2] == 1, f'versione nuova presa da sola, una cassa sola: {x}'); s2.kill(); shutil.rmtree(copia)
     err = [x for x in err if 'apply a stylesheet' not in x]; vero(not err, 'nessun errore in console ' + str(err[:4])); b.close()
 srv.kill(); print(nome, f'FALLITI {rossi}' if rossi else 'TUTTO VERDE', f'(NON PROVATI {saltati}: qui manca l\'audio)' if saltati else ''); sys.exit(rossi > 0)
