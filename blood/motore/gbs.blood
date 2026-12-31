@@ -1,0 +1,143 @@
+/// File GBS: il programma musicale di un gioco. Lo si fa girare e si annota ogni scrittura sul circuito audio;
+/// da lì in poi è un brano di registri come un VGM.
+namespace motore
+
+pub const GBS_ROTTO: u32 = 9
+pub const GBS_FERMO: u32 = 10
+
+/// Un indirizzo che nessun GBS usa: segna la fine di una chiamata.
+priv const RIPOSO: u32 = 0x00F0
+priv const SECONDO: u64 = 4194304
+/// Lavoro massimo del processore per un brano, in cicli occupati.
+priv const LAVORO: u64 = 260_000_000
+
+/// Cicli fra due chiamate di `play`: schermo (59,73 al secondo) o temporizzatore.
+priv fn periodo(timer: bool, tma: u32, tac: u32, doppia: bool) -> u64 {
+    if !timer { return 70224 }
+    let base: u64 = match tac & 3 {
+        0 => 1024
+        1 => 16
+        2 => 64
+        _ => 256
+    }
+    let n = base * (256 - (tma & 255)).to_u64()
+    std.num.max(if doppia { n / 2 } else { n }, 64)
+}
+
+priv fn due(d: [u8], k: u64) -> u32 { d[k].to_u32() + d[k + 1].to_u32() * 256 }
+
+/// `brano` parte da 0. Restituisce note e registri per al massimo `secondi`.
+pub fn apri_gbs(d: [u8], brano: u32, secondi: u32) -> (Brano, Vgm) fails { MidiRotto } {
+    let n = d.len()
+    if n > MAX_BYTE { fail rotto(TROPPO, 0) }
+    if n <= 0x70 || d[3] != 1 { fail rotto(GBS_ROTTO, 3) }
+    let brani = d[4].to_u32()
+    let carico = due(d, 6)
+    let avvio = due(d, 8)
+    let play = due(d, 10)
+    let pila = due(d, 12)
+    if brani == 0 || brano >= brani { fail rotto(GBS_ROTTO, 4) }
+    if carico < 0x400 || carico >= 0x8000 || avvio < 0x400 || play < 0x400 { fail rotto(GBS_ROTTO, 6) }
+    let dentro = n - 0x70
+    let banchi = std.num.max((carico.to_u64() + dentro + 0x3FFF) / 0x4000, 2)
+    if banchi > 512 { fail rotto(TROPPO, 0) }
+    let rom: Vec<u8> = Vec.filled(banchi * 0x4000, 0)
+    for i in 0..dentro { rom[carico.to_u64() + i] = d[0x70 + i] }
+    let tac = d[15].to_u32()
+    let timer = (tac & 4) != 0
+    let doppia = (tac & 128) != 0
+    let c = Cpu { rom: move rom, ram: Vec.filled(0x8000, 0), banchi: banchi, base: carico, sp: pila, pc: avvio }
+    if doppia { c.passo = 2 }
+    c.ram[0x7F06] = d[14]
+    c.ram[0x7F07] = d[15]
+    c.r[7] = brano
+    // Il circuito parte acceso, come dopo l'avvio della console.
+    c.scrivi(0xFF26, 0x80)
+    c.scrivi(0xFF25, 0xFF)
+    c.scrivi(0xFF24, 0x77)
+    c.spingi(RIPOSO)
+
+    let fine = std.num.clamp(secondi, 1, 600).to_u64() * SECONDO
+    let lavoro: u64 = 0
+    // Avvio: due secondi al massimo. Chi non torna resta in sottofondo fra una chiamata e l'altra.
+    while c.pc != RIPOSO && !c.alto && !c.guasto && c.cicli < 2 * SECONDO { c.avanti() }
+    lavoro += c.cicli
+    let prossima = c.cicli
+    while c.cicli < fine && !c.guasto && lavoro < LAVORO {
+        if c.cicli < prossima {
+            if c.pc == RIPOSO || c.alto { c.cicli = prossima } else {
+                let da = c.cicli
+                while c.cicli < prossima && !c.alto && !c.guasto { c.avanti() }
+                lavoro += c.cicli - da
+                continue
+            }
+        }
+        c.alto = false
+        prossima += periodo(timer, c.ram[0x7F06].to_u32(), c.ram[0x7F07].to_u32(), doppia)
+        if prossima < c.cicli { prossima = c.cicli }
+        let torna = c.pc
+        let livello = c.sp
+        c.spingi(torna)
+        c.pc = play
+        let da = c.cicli
+        while !(c.pc == torna && c.sp == livello) && !c.guasto {
+            c.avanti()
+            if c.alto { c.alto = false }
+            if c.cicli - da > SECONDO { c.guasto = true }
+        }
+        lavoro += c.cicli - da
+    }
+    // Fermato prima del previsto: si tiene quello che c'è, se c'è.
+    let limite = std.num.min(c.cicli, fine)
+    let bloccato = c.guasto
+    let durata = (limite * 44100 / SECONDO).to_f64() / VGM_HZ
+    let v = Vgm { regs: std.mem.take(mut c.regs) }
+    let note = ricava(mut v, durata)
+    if note.len() == 0 { fail rotto(if bloccato { GBS_FERMO } else { SENZA_NOTE }, c.pc.to_u64()) }
+    // Brano finito prima del tempo: un secondo di coda e basta.
+    let ultima: f64 = 0.0
+    for x in note { ultima = std.num.max(ultima, x.inizio + x.durata) }
+    if ultima + 1.0 < durata { durata = ((ultima + 1.0) * VGM_HZ).to_u64().to_f64() / VGM_HZ }
+    (Brano { note: move note, durata: durata, tracce: 4, formato: 10 }, move v)
+}
+
+/// Scrive i registri come file VGM. Con `out` vuoto dice solo quanti byte servono.
+pub fn scrivi_vgm(v: Vgm, durata: f64, mut out: [u8]) -> u64 {
+    let p: u64 = 256
+    let ora: u64 = 0
+    let fine = (durata * VGM_HZ + 0.5).to_u64()
+    let spazio = out.len()
+    let i: u64 = 0
+    let n = v.regs.len()
+    loop {
+        let ultimo = i >= n || v.regs[i].quando.to_u64() > fine
+        let a = if ultimo { fine } else { v.regs[i].quando.to_u64() }
+        while ora < a {
+            let k = std.num.min(a - ora, 65535)
+            if p + 3 <= spazio {
+                out[p] = 0x61
+                out[p + 1] = (k % 256).to_u8()
+                out[p + 2] = (k / 256).to_u8()
+            }
+            p += 3
+            ora += k
+        }
+        if ultimo { break }
+        if p + 3 <= spazio {
+            out[p] = 0xB3
+            out[p + 1] = v.regs[i].reg
+            out[p + 2] = v.regs[i].val
+        }
+        p += 3
+        i += 1
+    }
+    if p + 1 <= spazio {
+        out[p] = 0x66
+        let testa: [u8; 12] = ['V', 'g', 'm', ' ', 0, 0, 0, 0, 0x71, 1, 0, 0]
+        for k in 0..256 { out[k] = if k < 12 { testa[k] } else { 0 } }
+        for k in 0..4 { out[0x18 + k] = ((fine >> (k * 8)) & 255).to_u8() }
+        out[0x34] = 0xCC
+        out[0x82] = 0x40
+    }
+    p + 1
+}

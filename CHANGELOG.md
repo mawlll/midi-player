@@ -1,0 +1,11 @@
+# Changelog
+
+## 1.0.0
+
+First public version.
+
+- MIDI (formats 0 and 1), VGM, VGZ and Game Boy GBS files.
+- 1 to 16 channels, 46 sounds, ten sound sets.
+- Study mode with computer keys, mouse, touch and MIDI keyboards, sustain pedal included.
+- Computer keys of your choice; wide keys for touch screens.
+- Runs on Windows, macOS and Linux with Node.js, or in Docker on x86-64 and ARM64.

@@ -1,0 +1,495 @@
+/// Suoni oltre al Game Boy: altre console e strumenti musicali, tutti calcolati, nessun campione registrato.
+/// 0-2 Game Boy (in suona.blood), 3-19 console e computer, 20-44 strumenti, 45 batteria.
+namespace motore
+
+pub const TIMBRI: u8 = 46
+pub const BATTERIA: u8 = 45
+/// Posti per ogni corda pizzicata.
+pub const CORDA: u64 = 2048
+
+/// Tipo: 0 FM a due coppie, 1 sega o impulso filtrati, 2 corda, 3 tabella, 4 circuito a onda semplice, 5 tamburo.
+@derive(Copy)
+priv struct Ricetta {
+    tipo: u8 = 0
+    forma: u8 = 0
+    /// Prima coppia: rapporto del modulatore, indice iniziale, finale, tempo in ms.
+    r1: f32 = 1.0
+    i1: f32 = 0.0
+    ie: f32 = 0.0
+    id: f32 = 100.0
+    /// Seconda coppia: rapporto della portante, del modulatore, indice, peso.
+    c2: f32 = 1.0
+    r2: f32 = 1.0
+    i2: f32 = 0.0
+    l2: f32 = 0.0
+    /// Attacco, decadimento, tenuta, rilascio, in ms.
+    att: f32 = 3.0
+    dec: f32 = 300.0
+    sos: f32 = 0.7
+    ril: f32 = 60.0
+    vib: f32 = 0.0
+    soffio: f32 = 0.0
+    /// Filtro in multipli della nota (in hertz per i tamburi), 0 = nessuno.
+    taglio: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct Suono {
+    viva: bool = false
+    r: Ricetta = Ricetta {}
+    hz: f32 = 440.0
+    d: f32 = 0.0
+    eta: u32 = 0
+    sale: bool = true
+    env: f32 = 0.0
+    cala: f32 = 0.0
+    molla: f32 = 0.0
+    env2: f32 = 1.0
+    cala2: f32 = 0.0
+    tetto: f32 = 1.0
+    f1: f32 = 0.0
+    f2: f32 = 0.0
+    f3: f32 = 0.0
+    f4: f32 = 0.0
+    lfo: f32 = 0.0
+    lp1: f32 = 0.0
+    lp2: f32 = 0.0
+    lk: f32 = 1.0
+    n1: f32 = 0.0
+    seme: u32 = 1
+    osc: audio.ChipOsc = audio.ChipOsc {}
+    liv: f32 = 1.0
+    /// Corda: posto, lunghezza, coefficienti e memorie.
+    ci: u64 = 0
+    cn: u64 = 0
+    ca: f32 = 0.0
+    cb: f32 = 0.0
+    cg: f32 = 0.0
+    cp: f32 = 0.0
+    cx: f32 = 0.0
+    cy: f32 = 0.0
+}
+
+priv fn ricetta(t: u8) -> Ricetta {
+    match t {
+        // NES: triangolo a 4 bit, ronzio del rumore corto.
+        3 => Ricetta { tipo: 4, forma: 1, att: 1.0, sos: 1.0, ril: 15.0 }
+        4 => Ricetta { tipo: 4, forma: 2, att: 1.0, dec: 300.0, sos: 0.4, ril: 20.0 }
+        // Commodore 64: impulso a larghezza variabile, sega, triangolo.
+        5 => Ricetta { tipo: 1, forma: 1, att: 2.0, dec: 300.0, sos: 0.7, ril: 60.0 }
+        6 => Ricetta { tipo: 1, forma: 0, att: 2.0, dec: 300.0, sos: 0.7, ril: 60.0 }
+        7 => Ricetta { tipo: 1, forma: 2, att: 2.0, dec: 300.0, sos: 0.8, ril: 60.0 }
+        // Mega Drive: basso, ottoni, piano, campana, chitarra, in modulazione di frequenza.
+        8 => Ricetta { r1: 1.0, i1: 3.0, ie: 0.9, id: 120.0, c2: 1.0, r2: 3.0, i2: 1.5, l2: 0.5, att: 1.0, dec: 700.0, sos: 0.5, ril: 50.0 }
+        9 => Ricetta { r1: 1.0, i1: 0.8, ie: 2.6, id: 50.0, c2: 1.003, r2: 1.0, i2: 2.0, l2: 0.7, att: 12.0, dec: 200.0, sos: 0.8, ril: 70.0 }
+        10 => Ricetta { r1: 1.0, i1: 2.6, ie: 0.5, id: 250.0, c2: 1.0, r2: 7.0, i2: 1.0, l2: 0.4, att: 1.0, dec: 900.0, sos: 0.0, ril: 90.0 }
+        11 => Ricetta { r1: 3.5, i1: 1.8, ie: 0.2, id: 500.0, c2: 1.0, r2: 7.0, i2: 0.6, l2: 0.4, att: 1.0, dec: 1100.0, sos: 0.0, ril: 300.0 }
+        12 => Ricetta { r1: 1.0, i1: 4.5, ie: 3.5, id: 300.0, c2: 1.004, r2: 2.0, i2: 2.5, l2: 0.8, att: 2.0, dec: 900.0, sos: 0.75, ril: 60.0 }
+        // Atari 2600: disegno fisso di 15 passi a un bit.
+        13 => Ricetta { tipo: 3, forma: 6, r1: 15.0, att: 1.0, dec: 200.0, sos: 0.8, ril: 15.0 }
+        // Super Nintendo: archi, flauto, coro, morbidi come i suoi campioni.
+        14 => Ricetta { tipo: 1, l2: 0.004, taglio: 4.0, att: 70.0, sos: 0.9, ril: 220.0, vib: 0.003 }
+        15 => Ricetta { r1: 1.0, i1: 0.8, ie: 0.4, id: 120.0, c2: 2.0, r2: 1.0, i2: 0.3, l2: 0.15, att: 25.0, sos: 0.9, ril: 120.0, vib: 0.006, soffio: 0.03 }
+        16 => Ricetta { tipo: 1, forma: 1, l2: 0.006, taglio: 2.5, att: 110.0, sos: 0.95, ril: 300.0, vib: 0.004 }
+        // Master System, PC Engine, sala giochi.
+        17 => Ricetta { tipo: 4, forma: 0, att: 1.0, dec: 500.0, sos: 0.45, ril: 40.0 }
+        18 => Ricetta { tipo: 3, forma: 4, r1: 32.0, att: 2.0, dec: 400.0, sos: 0.7, ril: 40.0 }
+        19 => Ricetta { tipo: 3, forma: 5, r1: 32.0, att: 1.0, dec: 250.0, sos: 0.6, ril: 25.0 }
+        // Tastiere e percussioni intonate.
+        20 => Ricetta { r1: 1.0, i1: 2.2, ie: 0.35, id: 500.0, c2: 1.0015, r2: 3.0, i2: 1.0, l2: 0.45, att: 1.5, dec: 1500.0, sos: 0.0, ril: 130.0 }
+        21 => Ricetta { r1: 1.0, i1: 1.3, ie: 0.25, id: 500.0, c2: 1.0, r2: 14.0, i2: 0.7, l2: 0.35, att: 1.5, dec: 1700.0, sos: 0.0, ril: 130.0 }
+        22 => Ricetta { tipo: 2, id: 1600.0, taglio: 0.95, l2: 0.12, att: 0.5, ril: 70.0 }
+        23 => Ricetta { r1: 5.4, i1: 0.9, ie: 0.05, id: 150.0, c2: 3.0, r2: 1.0, i2: 0.2, l2: 0.2, att: 1.0, dec: 800.0, sos: 0.0, ril: 400.0 }
+        24 => Ricetta { r1: 4.0, i1: 0.9, ie: 0.1, id: 250.0, c2: 4.0, r2: 1.0, i2: 0.1, l2: 0.12, att: 1.5, dec: 1900.0, sos: 0.0, ril: 350.0 }
+        25 => Ricetta { r1: 3.93, i1: 1.4, ie: 0.0, id: 35.0, att: 1.0, dec: 260.0, sos: 0.0, ril: 150.0 }
+        26 => Ricetta { r1: 3.5, i1: 1.6, ie: 0.5, id: 1200.0, c2: 2.0, r2: 1.4, i2: 0.8, l2: 0.4, att: 1.0, dec: 2600.0, sos: 0.0, ril: 700.0 }
+        27 => Ricetta { r1: 1.0, i1: 0.9, ie: 0.9, c2: 3.0, r2: 1.0, i2: 0.5, l2: 0.35, att: 5.0, sos: 1.0, ril: 40.0 }
+        28 => Ricetta { tipo: 1, forma: 1, l2: 0.004, taglio: 9.0, att: 35.0, sos: 0.95, ril: 60.0 }
+        // Corde pizzicate.
+        29 => Ricetta { tipo: 2, id: 2200.0, taglio: 0.35, l2: 0.25, att: 0.5, ril: 90.0 }
+        30 => Ricetta { tipo: 2, id: 4000.0, taglio: 0.7, l2: 0.18, att: 0.5, ril: 80.0 }
+        31 => Ricetta { r1: 1.0, i1: 3.6, ie: 2.9, id: 700.0, c2: 1.003, r2: 1.0, i2: 5.0, l2: 0.8, att: 2.0, dec: 2500.0, sos: 0.5, ril: 80.0, taglio: 9.0 }
+        32 => Ricetta { tipo: 2, id: 2600.0, taglio: 0.3, l2: 0.3, att: 0.5, ril: 70.0 }
+        // Archi, arpa, coro.
+        33 => Ricetta { tipo: 1, taglio: 7.0, att: 55.0, sos: 0.9, ril: 90.0, vib: 0.006, soffio: 0.03 }
+        34 => Ricetta { tipo: 1, l2: 0.004, taglio: 5.5, att: 130.0, sos: 0.95, ril: 260.0, vib: 0.003 }
+        35 => Ricetta { tipo: 2, id: 3000.0, taglio: 0.5, l2: 0.4, att: 0.5, ril: 400.0 }
+        36 => Ricetta { tipo: 1, forma: 1, l2: 0.005, taglio: 3.0, att: 150.0, sos: 0.95, ril: 260.0, vib: 0.005, soffio: 0.06 }
+        // Fiati.
+        37 => Ricetta { r1: 1.0, i1: 0.7, ie: 2.4, id: 45.0, c2: 1.0, r2: 1.0, i2: 3.5, l2: 0.3, att: 18.0, dec: 200.0, sos: 0.85, ril: 60.0, vib: 0.003 }
+        38 => Ricetta { r1: 1.0, i1: 0.5, ie: 1.8, id: 80.0, c2: 1.004, r2: 1.0, i2: 1.5, l2: 0.8, att: 35.0, dec: 300.0, sos: 0.9, ril: 90.0 }
+        39 => Ricetta { r1: 1.0, i1: 1.1, ie: 1.9, id: 60.0, c2: 1.0, r2: 2.0, i2: 1.4, l2: 0.6, att: 25.0, sos: 0.9, ril: 60.0, vib: 0.004, soffio: 0.05 }
+        40 => Ricetta { r1: 2.0, i1: 0.5, ie: 1.0, id: 50.0, att: 28.0, sos: 0.95, ril: 50.0, soffio: 0.015 }
+        41 => Ricetta { r1: 2.0, i1: 1.2, ie: 1.8, id: 40.0, c2: 3.0, r2: 1.0, i2: 0.8, l2: 0.8, att: 22.0, sos: 0.9, ril: 50.0, vib: 0.004 }
+        42 => Ricetta { r1: 1.0, i1: 0.5, ie: 0.25, id: 80.0, c2: 2.0, r2: 1.0, i2: 0.2, l2: 0.12, att: 45.0, sos: 0.95, ril: 80.0, vib: 0.005, soffio: 0.08 }
+        // Sintetizzatori.
+        43 => Ricetta { tipo: 1, l2: 0.005, taglio: 14.0, att: 3.0, dec: 300.0, sos: 0.8, ril: 70.0 }
+        44 => Ricetta { tipo: 1, l2: 0.006, taglio: 3.0, att: 300.0, sos: 1.0, ril: 600.0, vib: 0.002 }
+        _ => Ricetta { tipo: 5 }
+    }
+}
+
+/// Volume che rende i timbri simili all'orecchio: misurato da prove/tappa7.mjs.
+priv fn livello(t: u8) -> f32 {
+    match t {
+//LIVELLI
+        3 => 1.147 //liv
+        4 => 0.840 //liv
+        5 => 0.809 //liv
+        6 => 1.345 //liv
+        7 => 1.296 //liv
+        8 => 1.417 //liv
+        9 => 1.337 //liv
+        10 => 1.736 //liv
+        11 => 1.222 //liv
+        12 => 1.294 //liv
+        13 => 1.554 //liv
+        14 => 1.422 //liv
+        15 => 1.218 //liv
+        16 => 0.827 //liv
+        17 => 0.786 //liv
+        18 => 1.621 //liv
+        19 => 1.642 //liv
+        20 => 1.508 //liv
+        21 => 1.331 //liv
+        22 => 4.085 //liv
+        23 => 1.329 //liv
+        24 => 1.173 //liv
+        25 => 1.405 //liv
+        26 => 1.352 //liv
+        27 => 1.479 //liv
+        28 => 0.695 //liv
+        29 => 2.752 //liv
+        30 => 3.214 //liv
+        31 => 1.271 //liv
+        32 => 2.527 //liv
+        33 => 1.400 //liv
+        34 => 1.347 //liv
+        35 => 3.053 //liv
+        36 => 0.792 //liv
+        37 => 1.151 //liv
+        38 => 1.436 //liv
+        39 => 1.456 //liv
+        40 => 0.807 //liv
+        41 => 1.224 //liv
+        42 => 1.137 //liv
+        43 => 1.365 //liv
+        44 => 1.630 //liv
+        _ => 1.0
+    }
+}
+
+/// Tamburo: r1 nota finale, i1 scivolata iniziale in hertz e id la sua durata, dec durata della nota, soffio il suo peso,
+/// l2 peso del rumore e r2 la sua durata, taglio il filtro del rumore (forma 1 = passa alto).
+priv fn tamburo(k: u8) -> Ricetta {
+    let q = k.to_f64()
+    match k {
+        35 | 36 => Ricetta { tipo: 5, r1: 48.0, i1: 140.0, id: 28.0, dec: 150.0, soffio: 1.3, l2: 0.25, r2: 7.0, taglio: 3000.0 }
+        37 => Ricetta { tipo: 5, forma: 1, r1: 820.0, dec: 12.0, soffio: 0.6, l2: 0.5, r2: 10.0, taglio: 1500.0 }
+        39 => Ricetta { tipo: 5, forma: 1, soffio: 0.0, l2: 0.9, r2: 65.0, taglio: 900.0 }
+        41 | 43 | 45 | 47 | 48 | 50 => {
+            let h = (82.0 * std.f64.pow(2.0, (q - 41.0) / 9.0)).to_f32()
+            Ricetta { tipo: 5, r1: h, i1: h * 0.6, id: 40.0, dec: 170.0, soffio: 1.0, l2: 0.12, r2: 15.0, taglio: 2500.0 }
+        }
+        42 | 44 => Ricetta { tipo: 5, forma: 1, soffio: 0.0, l2: 0.7, r2: 20.0, taglio: 7000.0 }
+        46 => Ricetta { tipo: 5, forma: 1, soffio: 0.0, l2: 0.6, r2: 170.0, taglio: 7000.0 }
+        49 | 52 | 55 | 57 => Ricetta { tipo: 5, forma: 1, soffio: 0.0, l2: 0.7, r2: 520.0, taglio: 4500.0 }
+        51 | 53 | 59 => Ricetta { tipo: 5, forma: 1, r1: 3150.0, dec: 260.0, soffio: 0.12, l2: 0.35, r2: 280.0, taglio: 6500.0 }
+        54 | 69 | 70 | 82 => Ricetta { tipo: 5, forma: 1, soffio: 0.0, l2: 0.6, r2: 45.0, taglio: 6000.0 }
+        56 => Ricetta { tipo: 5, r1: 560.0, dec: 90.0, soffio: 0.8, l2: 0.2, r2: 8.0, taglio: 6000.0 }
+        60 | 61 | 62 | 63 | 64 => {
+            let h = (360.0 * std.f64.pow(2.0, (60.0 - q) / 6.0)).to_f32()
+            Ricetta { tipo: 5, r1: h, i1: h * 0.2, id: 15.0, dec: 85.0, soffio: 0.9, l2: 0.2, r2: 8.0, taglio: 3000.0 }
+        }
+        65 | 66 => Ricetta { tipo: 5, forma: 1, r1: 270.0, i1: 40.0, id: 20.0, dec: 110.0, soffio: 0.8, l2: 0.3, r2: 50.0, taglio: 1500.0 }
+        67 | 68 => Ricetta { tipo: 5, r1: if k == 67 { 920.0 } else { 690.0 }, dec: 150.0, soffio: 0.7, l2: 0.1, r2: 6.0, taglio: 6000.0 }
+        75 | 76 | 77 => Ricetta { tipo: 5, r1: if k == 75 { 2300.0 } else if k == 76 { 1100.0 } else { 800.0 }, dec: 22.0, soffio: 0.9, l2: 0.1, r2: 4.0, taglio: 5000.0 }
+        80 | 81 => Ricetta { tipo: 5, r1: 5200.0, dec: if k == 80 { 40.0 } else { 420.0 }, soffio: 0.4, l2: 0.0, r2: 5.0, taglio: 6000.0 }
+        _ => Ricetta { tipo: 5, forma: 1, r1: 185.0, i1: 70.0, id: 14.0, dec: 65.0, soffio: 0.6, l2: 0.8, r2: 85.0, taglio: 1200.0 }
+    }
+}
+
+/// Seno approssimato (errore sotto lo 0,2%), fase fra 0 e 1.
+priv fn seno(f: f32) -> f32 {
+    let x = f * 2.0 - 1.0
+    let y = 4.0 * x * (1.0 - x.abs())
+    0.0 - y * (0.775 + 0.225 * y.abs())
+}
+
+priv fn giro(x: f32) -> f32 { x - std.f32.floor(x) }
+
+/// Toglie lo spigolo ai salti, contro le frequenze false.
+priv fn smussa(t: f32, d: f32) -> f32 {
+    if t < d {
+        let x = t / d
+        return x + x - x * x - 1.0
+    }
+    if t > 1.0 - d {
+        let x = (t - 1.0) / d
+        return x * x + x + x + 1.0
+    }
+    0.0
+}
+
+priv fn filtro(hz: f32) -> f32 {
+    let f = std.num.clamp(hz, 200.0, 16000.0).to_f64()
+    (1.0 - std.f64.pow(2.718281828, 0.0 - 6.2831853 * f / 48000.0)).to_f32()
+}
+
+priv fn Suono.caso(mut s: Suono) -> f32 {
+    s.seme = s.seme ^ ((s.seme & 0x7FFFF) << 13)
+    s.seme = s.seme ^ (s.seme >> 17)
+    s.seme = s.seme ^ ((s.seme & 0x7FFFFFF) << 5)
+    (s.seme & 0xFFFF).to_f32() / 32768.0 - 1.0
+}
+
+/// Prepara una corda: rumore filtrato lungo un periodo, senza media e a volume fisso.
+priv fn Suono.pizzica(mut s: Suono, mut corde: Vec<f32>, base: u64, tasto: u8) {
+    let hz = s.hz.to_f64()
+    s.cb = 0.5 - 0.3 * s.r.taglio
+    let giusta = std.num.clamp(48000.0 / hz - s.cb.to_f64(), 2.5, 2046.0)
+    let n = (giusta - 0.2).to_u64()
+    let resto = (giusta - n.to_f64()).to_f32()
+    s.cn = n
+    s.ca = (1.0 - resto) / (1.0 + resto)
+    let durata = s.r.id.to_f64() * 0.001 * std.f64.pow(2.0, (60.0 - tasto.to_f64()) / 24.0)
+    s.cg = std.f64.pow(10.0, 0.0 - 3.0 / (hz * durata)).to_f32()
+    let y: f32 = 0.0
+    for i in 0..n {
+        y += (s.caso() - y) * s.r.taglio
+        corde[base + i] = y
+    }
+    let p = std.num.max((n.to_f32() * s.r.l2).to_u64(), 1)
+    let i = n
+    while i > p {
+        i -= 1
+        corde[base + i] = corde[base + i] - corde[base + i - p]
+    }
+    let media: f32 = 0.0
+    for j in 0..n { media += corde[base + j] / n.to_f32() }
+    let forza: f32 = 0.0001
+    for j in 0..n {
+        corde[base + j] = corde[base + j] - media
+        forza += corde[base + j] * corde[base + j] / n.to_f32()
+    }
+    let g = 0.5 / std.f32.sqrt(forza)
+    for j in 0..n { corde[base + j] = corde[base + j] * g }
+}
+
+pub fn suono_nuovo(timbro: u8, tasto: u8, hz: f32, forza: f32, mut corde: Vec<f32>, base: u64) -> Suono {
+    let r = if timbro == BATTERIA { tamburo(tasto) } else { ricetta(timbro) }
+    let s = Suono { viva: true, r: r, hz: hz, d: hz / 48000.0, seme: 77777 + tasto.to_u32() * 7919 }
+    s.liv = livello(timbro)
+    s.osc = audio.ChipOsc.new(tasto.to_u64())
+    // I suoni che si spengono da soli durano di più in basso, come nelle corde vere.
+    let lungo: f32 = if r.sos == 0.0 && r.tipo != 5 { std.f64.pow(2.0, (60.0 - tasto.to_f64()) / 30.0).to_f32() } else { 1.0 }
+    s.cala = 1.0 / (r.dec * lungo * 48.0)
+    s.molla = 1.0 - 6.9 / (std.num.max(r.ril, 4.0) * 48.0)
+    s.cala2 = 1.0 / ((if r.tipo == 5 { r.r2 } else { r.id }) * 48.0)
+    // Le note alte hanno meno armoniche, altrimenti supererebbero metà del campionamento.
+    let rap = std.num.max(r.r1, r.r2 * r.c2)
+    s.tetto = std.num.clamp((20000.0 / hz - r.c2) / rap - 1.0, 0.0, 8.0)
+    if r.tipo < 2 && r.taglio > 0.0 { s.lk = filtro(std.num.max(r.taglio * hz, 700.0)) }
+    if r.tipo == 5 { s.lk = filtro(r.taglio) } else { s.r.i1 = r.i1 * (0.5 + 0.5 * forza) }
+    if r.tipo == 2 { s.pizzica(mut corde, base, tasto) }
+    s
+}
+
+/// Prossimo campione, circa fra -1 e 1; `viva` diventa falso quando il suono è finito.
+pub fn Suono.passo(mut s: Suono, mut corde: Vec<f32>, base: u64, onde: [[f32; 32]; 7], rilascio: bool) -> f32 {
+    if s.eta < 1_000_000_000 { s.eta += 1 }
+    if s.r.tipo == 5 { return s.colpo(rilascio) }
+    if rilascio {
+        s.env = s.env * s.molla
+        if s.env < 0.001 {
+            s.viva = false
+            return 0.0
+        }
+    } else if s.sale {
+        s.env += 1.0 / (s.r.att * 48.0)
+        if s.env >= 1.0 {
+            s.env = 1.0
+            s.sale = false
+        }
+    } else if s.r.tipo != 2 {
+        s.env += (s.r.sos - s.env) * s.cala
+        if s.env < 0.0004 { s.viva = false }
+    }
+    // Vibrato e larghezza dell'impulso cambiano piano: basta ogni 32 campioni.
+    if s.eta % 32 == 1 {
+        s.lfo = giro(s.lfo + (if s.r.vib > 0.0 { 5.3 } else { 0.7 }) * 32.0 / 48000.0)
+        let quanto = std.num.min(s.eta.to_f32() / 19200.0, 1.0)
+        s.d = s.hz / 48000.0 * (1.0 + s.r.vib * quanto * seno(s.lfo))
+    }
+    let x: f32 = 0.0
+    match s.r.tipo {
+        0 => {
+            s.env2 -= s.env2 * s.cala2
+            let i = std.num.min(s.r.ie + (s.r.i1 - s.r.ie) * s.env2, s.tetto)
+            s.f1 = giro(s.f1 + s.d)
+            s.f2 = giro(s.f2 + s.d * s.r.r1)
+            x = seno(giro(s.f1 + i * 0.159155 * seno(s.f2)))
+            if s.r.l2 > 0.0 {
+                let j = std.num.min(s.r.i2 * i / std.num.max(std.num.max(s.r.i1, s.r.ie), 0.01), s.tetto)
+                s.f3 = giro(s.f3 + s.d * s.r.c2)
+                s.f4 = giro(s.f4 + s.d * s.r.r2)
+                x = (x + s.r.l2 * seno(giro(s.f3 + j * 0.159155 * seno(s.f4)))) / (1.0 + s.r.l2)
+            }
+        }
+        1 => {
+            s.f1 = giro(s.f1 + s.d)
+            let largo: f32 = if s.r.l2 > 0.0 { 0.5 } else { 0.5 + 0.32 * seno(s.lfo) }
+            x = onda_smussata(s.r.forma, s.f1, s.d, largo)
+            if s.r.l2 > 0.0 {
+                let d = s.d * (1.0 + s.r.l2)
+                s.f2 = giro(s.f2 + d)
+                x = (x + onda_smussata(s.r.forma, s.f2, d, largo)) * 0.6
+            }
+        }
+        2 => {
+            x = corde[base + s.ci]
+            let y = (1.0 - s.cb) * x + s.cb * s.cp
+            s.cp = x
+            let z = s.ca * y + s.cx - s.ca * s.cy
+            s.cx = y
+            s.cy = z
+            corde[base + s.ci] = z * s.cg
+            s.ci += 1
+            if s.ci >= s.cn { s.ci = 0 }
+            if s.eta % 4096 == 0 && s.env2 < 0.002 { s.viva = false }
+            s.env2 = std.num.max(s.env2 * 0.9995, x.abs())
+        }
+        3 => {
+            for _ in 0..4 {
+                s.f1 += s.d / 4.0
+                if s.f1 >= 1.0 { s.f1 -= 1.0 }
+                x += onde[s.r.forma.to_u64()][(s.f1 * s.r.r1).to_u64() % 32] * 0.25
+            }
+        }
+        _ => {
+            x = match s.r.forma {
+                0 => s.osc.step_pulse(s.hz, .Duty50)
+                1 => s.osc.step_triangle(s.hz)
+                _ => s.osc.step_noise(s.hz, true)
+            }
+        }
+    }
+    if s.r.soffio > 0.0 {
+        s.n1 += (s.caso() - s.n1) * 0.35
+        x += s.n1 * s.r.soffio
+    }
+    if s.lk < 1.0 {
+        s.lp1 += (x - s.lp1) * s.lk
+        s.lp2 += (s.lp1 - s.lp2) * s.lk
+        x = s.lp2
+    }
+    x * s.env * s.liv
+}
+
+/// Forma: 0 sega, 1 impulso, 2 triangolo.
+priv fn onda_smussata(forma: u8, f: f32, d: f32, largo: f32) -> f32 {
+    if forma == 0 { return 2.0 * f - 1.0 - smussa(f, d) }
+    if forma == 2 { return 4.0 * (f - 0.5).abs() - 1.0 }
+    let g = giro(f - largo + 1.0)
+    (if f < largo { 2.0 - 2.0 * largo } else { 0.0 - 2.0 * largo }) + smussa(f, d) - smussa(g, d)
+}
+
+priv fn Suono.colpo(mut s: Suono, rilascio: bool) -> f32 {
+    if s.eta == 1 { s.env = 1.0 }
+    let k: f32 = if rilascio { 0.004 } else { 0.0 }
+    s.env -= s.env * (s.cala + k)
+    s.env2 -= s.env2 * (s.cala2 + k)
+    if s.env * s.r.soffio < 0.0004 && s.env2 * s.r.l2 < 0.0004 {
+        s.viva = false
+        return 0.0
+    }
+    // La scivolata usa f2 come inviluppo proprio.
+    if s.eta == 1 { s.f2 = 1.0 }
+    s.f2 -= s.f2 / (s.r.id * 48.0)
+    s.f1 = giro(s.f1 + (s.r.r1 + s.r.i1 * s.f2) / 48000.0)
+    let r = s.caso()
+    s.lp1 += (r - s.lp1) * s.lk
+    let n = if s.r.forma == 1 { r - s.lp1 } else { s.lp1 }
+    (seno(s.f1) * s.env * s.r.soffio + n * s.env2 * s.r.l2) * s.liv
+}
+
+/// Tabelle a gradini: PC Engine a 5 bit, sala giochi a 4 bit, disegno a 15 passi dell'Atari.
+pub fn altre_onde(mut o: [[f32; 32]; 7]) {
+    let atari: [f32; 15] = [1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0]
+    for k in 0..32 {
+        let f = (k.to_f32() + 0.5) / 32.0
+        let a = seno(f) + 0.5 * seno(giro(f * 2.0)) + 0.35 * seno(giro(f * 3.0))
+        let b = seno(f) + 0.6 * seno(giro(f * 3.0)) + 0.4 * seno(giro(f * 5.0))
+        o[4][k] = std.f32.floor(a * 9.0 + 16.0) / 16.0 - 1.0
+        o[5][k] = std.f32.floor(b * 4.5 + 8.0) / 8.0 - 1.0
+        o[6][k] = if k < 15 { atari[k] - 0.5333 } else { 0.0 }
+    }
+    for n in 4..6 {
+        let media: f32 = 0.0
+        for k in 0..32 { media += o[n][k] / 32.0 }
+        for k in 0..32 { o[n][k] = o[n][k] - media }
+    }
+}
+
+/// Timbro per ogni strumento della numerazione General MIDI, 0-127.
+pub fn da_programma(p: u8) -> u8 {
+    match p {
+        4 | 5 => 21
+        6 | 7 | 15 => 22
+        8 | 9 | 10 => 23
+        11 | 112 => 24
+        12 | 13 | 47 | 108 => 25
+        14 => 26
+        26 | 27 | 28 | 31 => 30
+        29 | 30 => 31
+        40 | 41 | 110 => 33
+        45 | 46 => 35
+        52 | 53 | 54 => 36
+        56 | 59 => 37
+        71 => 40
+        109 | 111 => 41
+        _ => if p < 8 { 20 } else if p < 21 { 27 } else if p < 24 { 28 } else if p < 32 { 29 } else if p < 40 { 32 }
+            else if p < 52 { 34 } else if p < 64 { 38 } else if p < 68 { 39 } else if p < 71 { 41 } else if p < 80 { 42 }
+            else if p < 88 { 43 } else if p < 104 { 44 } else if p < 108 { 29 } else if p < 119 { 25 } else { 44 }
+    }
+}
+
+/// Insiemi: quattro timbri per le melodie, uno per la parte grave, uno per la batteria.
+/// 0 Game Boy, 1 NES, 2 Master System, 3 Mega Drive, 4 C64, 5 Super Nintendo, 6 PC Engine, 7 Atari, 8 sala giochi, 9 strumenti.
+pub fn insieme(n: u8) -> ([u8; 4], u8, u8) {
+    match n {
+        0 => ([0, 0, 0, 0], 1, 2)
+        1 => ([0, 0, 0, 0], 3, 2)
+        2 => ([17, 17, 17, 17], 17, 2)
+        3 => ([9, 10, 12, 11], 8, 45)
+        4 => ([5, 6, 5, 7], 6, 2)
+        5 => ([15, 14, 20, 16], 32, 45)
+        6 => ([18, 18, 18, 18], 18, 2)
+        7 => ([0, 13, 0, 13], 13, 2)
+        8 => ([19, 19, 19, 19], 19, 2)
+        _ => ([20, 29, 33, 42], 32, 45)
+    }
+}
+
+/// Due periodi del timbro, per disegnarlo: valori fra -1 e 1.
+@export("sy_forma")
+pub fn forma(timbro: u32, mut out: [f64]) -> u32 {
+    if timbro < 3 || timbro >= TIMBRI.to_u32() || out.len() < 64 { return 0 }
+    let corde: Vec<f32> = Vec.filled(CORDA, 0.0)
+    let onde: [[f32; 32]; 7] = [[0.0; 32]; 7]
+    altre_onde(mut onde)
+    let t = timbro.to_u8()
+    let hz: f32 = 187.5
+    let s = suono_nuovo(t, if t == BATTERIA { 38 } else { 54 }, hz, 1.0, mut corde, 0)
+    let prima: u64 = if t == BATTERIA { 0 } else { 256 * 40 }
+    for _ in 0..prima { let _ = s.passo(mut corde, 0, onde, false) }
+    let picco: f64 = 0.0001
+    for i in 0..64 {
+        let x: f64 = 0.0
+        for _ in 0..8 { x = s.passo(mut corde, 0, onde, false).to_f64() }
+        out[i] = x
+        if x.abs() > picco { picco = x.abs() }
+    }
+    for i in 0..64 { out[i] = out[i] / picco }
+    1
+}

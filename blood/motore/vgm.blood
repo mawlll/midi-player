@@ -1,0 +1,140 @@
+/// Lettura di file VGM con il solo circuito Game Boy: registri esatti, scritti dal gioco.
+namespace motore
+
+/// Scrittura di un registro a un certo campione (44100 al secondo).
+@derive(Copy)
+pub struct Reg { quando: u32, reg: u8, val: u8 }
+
+pub struct Vgm {
+    regs: Vec<Reg>
+    i: u64 = 0
+    battiti: u64 = 0
+    apu: Apu = Apu {}
+}
+
+priv const VGM_HZ: f64 = 44100.0
+
+priv fn basso(d: [u8], da: u64) -> u64 fails { MidiRotto } {
+    if da + 4 > d.len() { fail rotto(TRONCATO, da) }
+    d[da].to_u64() + d[da + 1].to_u64() * 256 + d[da + 2].to_u64() * 65536 + d[da + 3].to_u64() * 16777216
+}
+
+/// Porta il circuito fino al tempo dato, in secondi del brano.
+pub fn Vgm.avanza(mut v: Vgm, fino: f64) {
+    loop {
+        let tb = (v.battiti + 1).to_f64() / 512.0
+        let tr = if v.i < v.regs.len() { v.regs[v.i].quando.to_f64() / VGM_HZ } else { 1.0e18 }
+        if tr <= tb {
+            if tr > fino { return }
+            let r = v.regs[v.i]
+            v.apu.scrivi(r.reg.to_u32(), r.val)
+            v.i += 1
+        } else {
+            if tb > fino { return }
+            v.apu.battito()
+            v.battiti += 1
+        }
+    }
+}
+
+pub fn Vgm.torna(mut v: Vgm) {
+    v.i = 0
+    v.battiti = 0
+    v.apu = Apu {}
+}
+
+priv fn mezzi_toni(hz: f32) -> f64 { 69.0 + 12.0 * std.f64.log2(hz.to_f64() / 440.0) }
+
+/// Rilegge il brano e ricava le note, per disegnarle e per lo studio.
+priv fn ricava(mut v: Vgm, fine: f64) -> Vec<NotaMidi> {
+    let note: Vec<NotaMidi> = []
+    let aperta: [bool; 4] = [false, false, false, false]
+    let quale: [u64; 4] = [0, 0, 0, 0]
+    let visti: [u32; 4] = [0, 0, 0, 0]
+    let vol: [u8; 4] = [0, 0, 0, 0]
+    let t: f64 = 0.0
+    let k: u64 = 0
+    while t <= fine {
+        v.avanza(t)
+        for i in 0..4 {
+            let c = v.apu.c[i]
+            let nuovo = c.inneschi != visti[i]
+            visti[i] = c.inneschi
+            let suona = v.apu.udibile(i)
+            let mt = if i == 3 { 0.0 } else { mezzi_toni(v.apu.hz(i)) }
+            let f: u8 = if i == 2 { (120 / std.num.max(v.apu.onda_vol.to_u32(), 1)).to_u8() } else { c.vol * 8 }
+            if aperta[i] {
+                let n = quale[i]
+                let eta = t - note[n].inizio
+                // Vibrato e portamento sotto 0,65 semitoni restano la stessa nota.
+                let cambia = i != 3 && (mt - note[n].tasto.to_f64()).abs() > 0.65
+                let ribattuta = nuovo && eta > 0.045 && c.vol >= vol[i]
+                if !suona || cambia || ribattuta {
+                    note[n].durata = eta
+                    aperta[i] = false
+                }
+            }
+            if suona && !aperta[i] && note.len() < MAX_NOTE {
+                let hz = v.apu.hz(i)
+                let tasto: u8 = if i == 3 { if hz > 60000.0 { 42 } else if hz > 6000.0 { 38 } else { 36 } }
+                    else { std.num.clamp(mt + 0.5, 0.0, 127.0).to_u8() }
+                aperta[i] = true
+                quale[i] = note.len()
+                note.push(NotaMidi { da_tick: k, a_tick: k, inizio: t, durata: 0.0, tasto: tasto, forza: f, canale: i.to_u8(), traccia: i.to_u32(), parte: i.to_u8(), duty: if i < 2 { c.duty } else { 255 } })
+            }
+            vol[i] = c.vol
+        }
+        k += 1
+        t = k.to_f64() / 512.0
+    }
+    for i in 0..4 { if aperta[i] { note[quale[i]].durata = std.num.max(fine - note[quale[i]].inizio, 0.0) } }
+    v.torna()
+    note
+}
+
+pub fn apri_vgm(d: [u8]) -> (Brano, Vgm) fails { MidiRotto } {
+    if d.len() > MAX_BYTE { fail rotto(TROPPO, 0) }
+    if basso(d, 0)? != 0x206d6756 { fail rotto(NON_MIDI, 0) }
+    let ver = basso(d, 8)?
+    if ver < 0x161 || basso(d, 0x80)? == 0 { fail rotto(SENZA_GB, 0x80) }
+    let p = 0x34 + basso(d, 0x34)?
+    if p < 0x84 || p > d.len() { fail rotto(TRONCATO, 0x34) }
+    let regs: Vec<Reg> = []
+    let ora: u64 = 0
+    let tot = d.len()
+    loop {
+        if p >= tot { fail rotto(TRONCATO, p) }
+        let c = d[p].to_u64()
+        let qui = p
+        p += 1
+        if c == 0x66 { break }
+        if c == 0x67 {
+            if tot - p < 6 { fail rotto(TRONCATO, qui) }
+            let n = basso(d, p + 2)? % 0x80000000
+            p += 6
+            salta(mut p, tot, n)?
+            continue
+        }
+        // Quanti byte seguono ogni comando, anche di altri circuiti: si saltano.
+        let n: u64 = if c >= 0x70 && c < 0x90 { 0 } else if c == 0x62 || c == 0x63 { 0 } else if c == 0x61 { 2 }
+            else if c == 0x68 { 11 } else if c == 0x90 || c == 0x91 || c == 0x95 { 4 } else if c == 0x92 { 5 }
+            else if c == 0x93 { 10 } else if c == 0x94 { 1 } else if c < 0x30 { fail rotto(EVENTO, qui) }
+            else if c < 0x40 { 1 } else if c < 0x4F { 2 } else if c < 0x51 { 1 } else if c < 0x60 { 2 }
+            else if c < 0xA0 { fail rotto(EVENTO, qui) } else if c < 0xC0 { 2 } else if c < 0xE0 { 3 } else { 4 }
+        if n > tot - p { fail rotto(TRONCATO, qui) }
+        if c == 0x61 { ora += d[p].to_u64() + d[p + 1].to_u64() * 256 }
+        if c == 0x62 { ora += 735 }
+        if c == 0x63 { ora += 882 }
+        if c >= 0x70 && c < 0x80 { ora += c - 0x6F }
+        if c >= 0x80 && c < 0x90 { ora += c - 0x80 }
+        if c == 0xB3 && d[p] < 48 { regs.push(Reg { quando: ora.to_u32(), reg: d[p], val: d[p + 1] }) }
+        p += n
+        // Oltre un'ora non è un brano.
+        if ora > 158_760_000 { fail rotto(TROPPO, qui) }
+    }
+    let durata = ora.to_f64() / VGM_HZ
+    let v = Vgm { regs: move regs }
+    let note = ricava(mut v, durata)
+    if note.len() == 0 { fail rotto(SENZA_NOTE, tot) }
+    (Brano { note: move note, durata: durata, tracce: 4, formato: 9 }, move v)
+}

@@ -1,0 +1,76 @@
+/// Tappa 0: una nota Game Boy, con lo stato conservato fra una chiamata e l'altra.
+namespace motore
+
+pub struct Nota {
+    osc: audio.ChipOsc
+    hz: f32
+    duty: audio.ChipDuty
+}
+
+pub fn duty_da(n: u32) -> audio.ChipDuty {
+    match n {
+        0 => .Duty12
+        1 => .Duty25
+        2 => .Duty50
+        _ => .Duty75
+    }
+}
+
+pub fn riempi(mut n: Nota, mut out: [f32]) {
+    for i in 0..out.len() { out[i] = n.osc.step_pulse(n.hz, n.duty) * 0.25 }
+}
+
+/// Restituisce il numero opaco della nota, 0 se non c'è posto.
+@export("sy_nuova")
+pub fn nuova(hz: f32, duty: u32) -> u64 {
+    match std.hot.try_box_new<Nota>(Nota { osc: audio.ChipOsc.new(0), hz: hz, duty: duty_da(duty) }) {
+        .Ok(h) => h
+        .Err(_) => 0
+    }
+}
+
+/// Scrive i prossimi campioni. 1 se riuscito, 0 se il numero non vale.
+@export("sy_campioni")
+pub fn campioni(h: u64, mut out: [f32]) -> u32 {
+    // Un blocco non può scrivere in `out`: lo stato si prende, si usa e si rimette.
+    let .Some(n) = std.hot.try_box_take<Nota>(h) else { return 0 }
+    riempi(mut n, mut out)
+    match std.hot.try_box_put<Nota>(h, move n) {
+        .None => 1
+        .Some(_) => 0
+    }
+}
+
+@export("sy_chiudi")
+pub fn chiudi(h: u64) -> u32 { if std.hot.try_box_drop<Nota>(h) { 1 } else { 0 } }
+
+/// Tiene vive le esportazioni nel modulo.
+@export("sy_radice")
+pub fn radice(prova: u32) -> u32 {
+    if prova == 7 {
+        let h = nuova(440.0, 2)
+        let b: [f32; 1] = [0.0]
+        let _ = campioni(h, mut b)
+        let _ = chiudi(h)
+        let vuoto: [u8; 1] = [0]
+        let esito: [u32; 6] = [0, 0, 0, 0, 0, 0]
+        let note: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        let m = midi_apri(vuoto, mut esito)
+        let _ = midi_note(m, mut note)
+        let _ = midi_chiudi(m)
+        let largo: [u32; 9] = [0; 9]
+        let g = mot_apri(vuoto, 0, 1, mut largo)
+        let _ = mot_rendi(g, mut b)
+        let _ = mot_note(g, mut note)
+        let _ = mot_battute(g, mut note)
+        let _ = mot_set(g, 1, 0, 1.0)
+        let _ = mot_tasto(g, 60, 100, 1)
+        let _ = mot_stato(g, mut note)
+        let _ = mot_canali(g, mut note)
+        let _ = mot_vgm(g, mut vuoto)
+        let _ = onda(0, mut note)
+        let _ = forma(3, mut note)
+        let _ = mot_chiudi(g)
+    }
+    1
+}

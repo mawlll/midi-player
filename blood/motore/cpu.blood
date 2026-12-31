@@ -1,0 +1,428 @@
+/// Processore del Game Boy (SM83) con la memoria che serve a un file GBS.
+/// Il programma non è fidato: gira solo qui dentro, con un tetto di cicli.
+namespace motore
+
+priv const FZ: u32 = 128
+priv const FN: u32 = 64
+priv const FH: u32 = 32
+priv const FC: u32 = 16
+
+pub struct Cpu {
+    /// B C D E H L, posto libero, A.
+    r: [u32; 8] = [0; 8]
+    f: u32 = 0
+    sp: u32 = 0
+    pc: u32 = 0
+    /// Cicli a 4194304 al secondo.
+    cicli: u64 = 0
+    /// Cicli per passo macchina: 4, oppure 2 a velocità doppia.
+    passo: u64 = 4
+    alto: bool = false
+    guasto: bool = false
+    rom: Vec<u8>
+    /// Da 0x8000 in su.
+    ram: Vec<u8>
+    banco: u64 = 1
+    banchi: u64
+    /// I salti RST partono dall'indirizzo di carico.
+    base: u32
+    apu: Apu = Apu {}
+    battiti: u64 = 0
+    regs: Vec<Reg> = []
+}
+
+/// Bit che si leggono sempre accesi, da NR10 a NR52.
+priv const MASCHERE: [u32; 23] = [0x80, 0x3F, 0, 0xFF, 0xBF, 0xFF, 0x3F, 0, 0xFF, 0xBF, 0x7F, 0xFF, 0x9F, 0xFF, 0xBF, 0xFF, 0xFF, 0, 0, 0xBF, 0, 0, 0x70]
+
+priv fn Cpu.apu_fino(mut c: Cpu) {
+    while (c.battiti + 1) * 8192 <= c.cicli {
+        c.apu.battito()
+        c.battiti += 1
+    }
+}
+
+pub fn Cpu.leggi(mut c: Cpu, a: u32) -> u32 {
+    if a < 0x4000 { return c.rom[a.to_u64()].to_u32() }
+    if a < 0x8000 { return c.rom[c.banco * 0x4000 + (a - 0x4000).to_u64()].to_u32() }
+    let k = if a >= 0xE000 && a < 0xFE00 { a - 0x2000 } else { a }
+    if k >= 0xFF00 {
+        if k == 0xFF00 { return 0xCF }
+        if k == 0xFF04 { return ((c.cicli / 256) % 256).to_u32() }
+        if k == 0xFF44 { return ((c.cicli / 456) % 154).to_u32() }
+        if k == 0xFF26 {
+            c.apu_fino()
+            let v: u32 = if c.apu.acceso { 0xF0 } else { 0x70 }
+            for i in 0..4 { if c.apu.c[i].acceso { v = v | (1u32 << i.to_u32()) } }
+            return v
+        }
+        if k >= 0xFF10 && k < 0xFF27 { return c.ram[(k - 0x8000).to_u64()].to_u32() | MASCHERE[(k - 0xFF10).to_u64()] }
+        if k >= 0xFF27 && k < 0xFF30 { return 0xFF }
+    }
+    c.ram[(k - 0x8000).to_u64()].to_u32()
+}
+
+pub fn Cpu.scrivi(mut c: Cpu, a: u32, v: u32) {
+    if a < 0x8000 {
+        if a >= 0x2000 && a < 0x4000 {
+            c.banco = v.to_u64() % c.banchi
+            if c.banco == 0 { c.banco = 1 }
+        }
+        return
+    }
+    let k = if a >= 0xE000 && a < 0xFE00 { a - 0x2000 } else { a }
+    c.ram[(k - 0x8000).to_u64()] = (v & 255).to_u8()
+    if k >= 0xFF10 && k < 0xFF40 {
+        c.apu_fino()
+        c.apu.scrivi(k - 0xFF10, (v & 255).to_u8())
+        if c.regs.len() < 4_000_000 {
+            c.regs.push(Reg { quando: (c.cicli * 44100 / 4194304).to_u32(), reg: (k - 0xFF10).to_u8(), val: (v & 255).to_u8() })
+        } else { c.guasto = true }
+    }
+}
+
+priv fn Cpu.prendi(mut c: Cpu) -> u32 {
+    let v = c.leggi(c.pc)
+    c.pc = (c.pc + 1) & 0xFFFF
+    v
+}
+
+priv fn Cpu.prendi2(mut c: Cpu) -> u32 {
+    let l = c.prendi()
+    l | (c.prendi() << 8)
+}
+
+pub fn Cpu.spingi(mut c: Cpu, v: u32) {
+    c.sp = (c.sp + 0xFFFF) & 0xFFFF
+    let s = c.sp
+    c.scrivi(s, v >> 8)
+    c.sp = (c.sp + 0xFFFF) & 0xFFFF
+    let t = c.sp
+    c.scrivi(t, v & 255)
+}
+
+priv fn Cpu.togli(mut c: Cpu) -> u32 {
+    let s = c.sp
+    let l = c.leggi(s)
+    let h = c.leggi((s + 1) & 0xFFFF)
+    c.sp = (s + 2) & 0xFFFF
+    l | (h << 8)
+}
+
+priv fn Cpu.hl(c: Cpu) -> u32 { (c.r[4] << 8) | c.r[5] }
+
+priv fn Cpu.coppia(c: Cpu, p: u64) -> u32 { if p == 3 { c.sp } else { (c.r[p * 2] << 8) | c.r[p * 2 + 1] } }
+
+priv fn Cpu.metti_coppia(mut c: Cpu, p: u64, v: u32) {
+    if p == 3 { c.sp = v & 0xFFFF } else {
+        c.r[p * 2] = (v >> 8) & 255
+        c.r[p * 2 + 1] = v & 255
+    }
+}
+
+/// Registro numero `i`; 6 è la cella puntata da HL.
+priv fn Cpu.reg(mut c: Cpu, i: u64) -> u32 {
+    if i != 6 { return c.r[i] }
+    let a = c.hl()
+    c.leggi(a)
+}
+
+priv fn Cpu.metti(mut c: Cpu, i: u64, v: u32) {
+    if i != 6 { c.r[i] = v & 255 } else {
+        let a = c.hl()
+        c.scrivi(a, v & 255)
+    }
+}
+
+priv fn se(b: bool, v: u32) -> u32 { if b { v } else { 0 } }
+
+priv fn Cpu.conti(mut c: Cpu, op: u32, v: u32) {
+    let a = c.r[7]
+    let rip = se((op == 1 || op == 3) && (c.f & FC) != 0, 1)
+    if op < 2 {
+        let t = a + v + rip
+        c.f = se((t & 255) == 0, FZ) | se((a & 15) + (v & 15) + rip > 15, FH) | se(t > 255, FC)
+        c.r[7] = t & 255
+    } else if op == 2 || op == 3 || op == 7 {
+        let t = (a + 512 - v - rip) & 255
+        c.f = FN | se(t == 0, FZ) | se((a & 15) < (v & 15) + rip, FH) | se(a < v + rip, FC)
+        if op != 7 { c.r[7] = t }
+    } else {
+        let t = if op == 4 { a & v } else if op == 5 { a ^ v } else { a | v }
+        c.f = se(t == 0, FZ) | se(op == 4, FH)
+        c.r[7] = t
+    }
+}
+
+priv fn Cpu.condizione(c: Cpu, y: u32) -> bool {
+    let b = if y % 4 < 2 { (c.f & FZ) != 0 } else { (c.f & FC) != 0 }
+    b == (y % 2 == 1)
+}
+
+/// Rotazioni e scorrimenti; aggiorna i segnali e restituisce il valore.
+priv fn Cpu.ruota(mut c: Cpu, y: u32, v: u32) -> u32 {
+    let rip = se((c.f & FC) != 0, 1)
+    let (t, fuori): (u32, u32) = match y {
+        0 => ((v << 1) | (v >> 7), v >> 7)
+        1 => ((v >> 1) | (v << 7), v & 1)
+        2 => ((v << 1) | rip, v >> 7)
+        3 => ((v >> 1) | (rip << 7), v & 1)
+        4 => (v << 1, v >> 7)
+        5 => ((v >> 1) | (v & 128), v & 1)
+        6 => ((v << 4) | (v >> 4), 0)
+        _ => (v >> 1, v & 1)
+    }
+    c.f = se((t & 255) == 0, FZ) | se(fuori != 0, FC)
+    t & 255
+}
+
+priv fn Cpu.sp_piu(mut c: Cpu) -> u32 {
+    let e = c.prendi()
+    let s = c.sp
+    c.f = se((s & 15) + (e & 15) > 15, FH) | se((s & 255) + e > 255, FC)
+    (s + e + se(e > 127, 0xFF00)) & 0xFFFF
+}
+
+priv fn Cpu.salta_corto(mut c: Cpu, e: u32) { c.pc = (c.pc + e + se(e > 127, 0xFF00)) & 0xFFFF }
+
+priv fn Cpu.daa(mut c: Cpu) {
+    let a = c.r[7]
+    let k: u32 = 0
+    let rip = (c.f & FC) != 0
+    let neg = (c.f & FN) != 0
+    if (c.f & FH) != 0 || (!neg && (a & 15) > 9) { k = 6 }
+    if rip || (!neg && a > 0x99) {
+        k += 0x60
+        rip = true
+    }
+    let t = (if neg { a + 256 - k } else { a + k }) & 255
+    c.r[7] = t
+    c.f = (c.f & FN) | se(t == 0, FZ) | se(rip, FC)
+}
+
+/// Esegue un'istruzione e restituisce i passi macchina.
+priv fn Cpu.istruzione(mut c: Cpu) -> u64 {
+    let op = c.prendi()
+    let x = op >> 6
+    let y = (op >> 3) & 7
+    let z = op & 7
+    let yi = y.to_u64()
+    let zi = z.to_u64()
+    let p = yi / 2
+    let q = y % 2
+    if x == 1 {
+        if op == 0x76 {
+            c.alto = true
+            return 1
+        }
+        let v = c.reg(zi)
+        c.metti(yi, v)
+        return if y == 6 || z == 6 { 2 } else { 1 }
+    }
+    if x == 2 {
+        let v = c.reg(zi)
+        c.conti(y, v)
+        return if z == 6 { 2 } else { 1 }
+    }
+    if x == 0 {
+        match z {
+            0 => {
+                if y == 0 { return 1 }
+                if y == 1 {
+                    let a = c.prendi2()
+                    let s = c.sp
+                    c.scrivi(a, s & 255)
+                    c.scrivi((a + 1) & 0xFFFF, s >> 8)
+                    return 5
+                }
+                let e = c.prendi()
+                if y == 2 { return 1 }
+                if y == 3 || c.condizione(y - 4) {
+                    c.salta_corto(e)
+                    return 3
+                }
+                return 2
+            }
+            1 => {
+                if q == 0 {
+                    let v = c.prendi2()
+                    c.metti_coppia(p, v)
+                    return 3
+                }
+                let a = c.hl()
+                let b = c.coppia(p)
+                c.f = (c.f & FZ) | se((a & 4095) + (b & 4095) > 4095, FH) | se(a + b > 0xFFFF, FC)
+                c.metti_coppia(2, a + b)
+                return 2
+            }
+            2 => {
+                let a = if p < 2 { c.coppia(p) } else { c.hl() }
+                if p == 2 { c.metti_coppia(2, a + 1) }
+                if p == 3 { c.metti_coppia(2, a + 0xFFFF) }
+                if q == 0 {
+                    let v = c.r[7]
+                    c.scrivi(a, v)
+                } else { c.r[7] = c.leggi(a) }
+                return 2
+            }
+            3 => {
+                let v = c.coppia(p)
+                c.metti_coppia(p, if q == 0 { v + 1 } else { v + 0xFFFF })
+                return 2
+            }
+            4 | 5 => {
+                let v = c.reg(yi)
+                let t = (if z == 4 { v + 1 } else { v + 255 }) & 255
+                c.f = (c.f & FC) | se(t == 0, FZ) | (if z == 4 { se((v & 15) == 15, FH) } else { FN | se((v & 15) == 0, FH) })
+                c.metti(yi, t)
+                return if y == 6 { 3 } else { 1 }
+            }
+            6 => {
+                let v = c.prendi()
+                c.metti(yi, v)
+                return if y == 6 { 3 } else { 2 }
+            }
+            _ => {
+                if y < 4 {
+                    let a = c.r[7]
+                    c.r[7] = c.ruota(y, a)
+                    c.f = c.f & FC
+                } else if y == 4 { c.daa() } else if y == 5 {
+                    c.r[7] = c.r[7] ^ 255
+                    c.f = c.f | FN | FH
+                } else if y == 6 { c.f = (c.f & FZ) | FC } else { c.f = (c.f & FZ) | ((c.f & FC) ^ FC) }
+                return 1
+            }
+        }
+    }
+    match z {
+        0 => {
+            if y < 4 {
+                if !c.condizione(y) { return 2 }
+                c.pc = c.togli()
+                return 5
+            }
+            if y == 5 {
+                c.sp = c.sp_piu()
+                return 4
+            }
+            if y == 7 {
+                let v = c.sp_piu()
+                c.metti_coppia(2, v)
+                return 3
+            }
+            let a = 0xFF00 + c.prendi()
+            if y == 4 {
+                let v = c.r[7]
+                c.scrivi(a, v)
+            } else { c.r[7] = c.leggi(a) }
+            3
+        }
+        1 => {
+            if q == 0 {
+                let v = c.togli()
+                if p == 3 {
+                    c.r[7] = v >> 8
+                    c.f = v & 0xF0
+                } else { c.metti_coppia(p, v) }
+                return 3
+            }
+            if p < 2 {
+                c.pc = c.togli()
+                return 4
+            }
+            if p == 2 {
+                c.pc = c.hl()
+                return 1
+            }
+            c.sp = c.hl()
+            2
+        }
+        2 => {
+            if y < 4 {
+                let a = c.prendi2()
+                if !c.condizione(y) { return 3 }
+                c.pc = a
+                return 4
+            }
+            let a = if y % 2 == 0 { 0xFF00 + c.r[1] } else { c.prendi2() }
+            if y < 6 {
+                let v = c.r[7]
+                c.scrivi(a, v)
+            } else { c.r[7] = c.leggi(a) }
+            if y % 2 == 0 { 2 } else { 4 }
+        }
+        3 => {
+            if y == 0 {
+                c.pc = c.prendi2()
+                return 4
+            }
+            if y == 1 { return c.istruzione_cb() }
+            // DI ed EI: le interruzioni le decide il lettore GBS.
+            if y < 6 { c.guasto = true }
+            1
+        }
+        4 => {
+            if y > 3 {
+                c.guasto = true
+                return 1
+            }
+            let a = c.prendi2()
+            if !c.condizione(y) { return 3 }
+            let da = c.pc
+            c.spingi(da)
+            c.pc = a
+            6
+        }
+        5 => {
+            if q == 0 {
+                let v = if p == 3 { (c.r[7] << 8) | c.f } else { c.coppia(p) }
+                c.spingi(v)
+                return 4
+            }
+            if p > 0 {
+                c.guasto = true
+                return 1
+            }
+            let a = c.prendi2()
+            let da = c.pc
+            c.spingi(da)
+            c.pc = a
+            6
+        }
+        6 => {
+            let v = c.prendi()
+            c.conti(y, v)
+            2
+        }
+        _ => {
+            let da = c.pc
+            c.spingi(da)
+            c.pc = (c.base + y * 8) & 0xFFFF
+            4
+        }
+    }
+}
+
+priv fn Cpu.istruzione_cb(mut c: Cpu) -> u64 {
+    let op = c.prendi()
+    let y = (op >> 3) & 7
+    let zi = (op & 7).to_u64()
+    let v = c.reg(zi)
+    let m = 1u32 << y
+    let lungo = zi == 6
+    match op >> 6 {
+        0 => {
+            let t = c.ruota(y, v)
+            c.metti(zi, t)
+        }
+        1 => {
+            c.f = (c.f & FC) | FH | se((v & m) == 0, FZ)
+            return if lungo { 3 } else { 2 }
+        }
+        2 => c.metti(zi, v & (m ^ 255))
+        _ => c.metti(zi, v | m)
+    }
+    if lungo { 4 } else { 2 }
+}
+
+pub fn Cpu.avanti(mut c: Cpu) { c.cicli += c.istruzione() * c.passo }

@@ -1,0 +1,8 @@
+/// Motore di synth: nessun permesso verso l'esterno, solo funzioni esportate.
+Package {
+    name: "motore"
+    entry: "motore.radice"
+    deps: [Dep { name: "audio", caps: [] }]
+    caps: []
+    ffi: Ffi { symbols: ["sy_*"] }
+}

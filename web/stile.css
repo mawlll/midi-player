@@ -1,0 +1,30 @@
+:root{color-scheme:dark;--linea:#33404f;--fondo:#000;--piano:#151b22}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--fondo);color:#e9edf2;font:15px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 12px 4px}
+h1{font:700 22px/1.2 ui-monospace,Consolas,monospace;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#esito{margin:0;padding:0 12px 8px;color:#a9b5c3;font-size:14px}
+.apri{display:flex;gap:8px;flex:none}#file{position:absolute;opacity:0;width:1px;height:1px}
+button,select,.bot{font:inherit;color:#fff;background:#232d38;border:1px solid #46566b;border-radius:4px;min-height:40px;padding:0 12px;display:inline-flex;align-items:center;cursor:pointer;touch-action:manipulation}
+select{max-width:46vw}button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true],button[aria-expanded=true]{background:#e9edf2;color:#10151b;border-color:#e9edf2}
+.forte{background:#1f6fd6;border-color:#1f6fd6;min-width:84px;justify-content:center}
+:focus-visible,#file:focus-visible+*{outline:2px solid #ffd34d;outline-offset:2px}
+@media(hover:hover){button:enabled:not([aria-pressed=true]):hover,.bot:hover{border-color:#9fb2c8}}
+#canali{display:flex;gap:2px;flex:none;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.can{flex:1 0 86px;padding:8px 6px;text-align:center}.can h2{font-size:13px;font-weight:500;margin:0 0 4px;color:#ffffffd0}.molti .can{flex-basis:132px}.molti .can canvas{height:64px}.can canvas{display:block;width:100%;height:92px}.can.spento canvas{opacity:.3}
+.can .com{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}.can select{max-width:100%}.can button,.can select{min-height:36px;padding:0 8px;font-size:14px;background:#0005;border-color:#fff4}
+.can button[aria-pressed=true]{background:#fff;color:#10151b}
+#scena{position:relative;flex:1 0 110px;min-height:0;margin-top:2px}#rullo{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#raccolta{padding:0 12px}#posa{position:absolute;inset:0;margin:0;display:grid;place-content:center;background:#10151be6;border:3px dashed #ffd34d;font-size:20px;font-weight:600;pointer-events:none}
+#sposta{position:absolute;inset:12px 12px auto;display:flex;justify-content:space-between;pointer-events:none}#sposta button{pointer-events:auto;background:#232d38e6}#sposta:not([hidden])~#avviso,#sposta.basso~#avviso{top:60px}
+#avviso{position:absolute;left:50%;top:12px;transform:translateX(-50%);margin:0;padding:6px 14px;background:#ffd34d;color:#10151b;border-radius:4px;font-weight:600;white-space:nowrap;pointer-events:none}
+footer{flex:0 1 auto;min-height:0;background:var(--piano);padding:8px 12px;overflow:auto}
+.riga{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.riga:last-child{margin:0}
+#barra{flex:1;min-width:90px}input[type=range]{accent-color:#4b9bf5;height:32px}#volume{width:100px;vertical-align:middle}#tempo,#fine{font-variant-numeric:tabular-nums}
+#pannello{max-height:26dvh;overflow:auto;border-top:1px solid var(--linea);padding-top:10px;display:grid;gap:10px}.spunta{display:flex;gap:8px;align-items:center;min-height:32px}.aiuto{margin:0;color:#a9b5c3;max-width:70ch}
+#parti{display:flex;flex-wrap:wrap;gap:8px 16px}
+@media(max-width:600px){.lungo{display:none}h1{font-size:18px}.can{padding:4px 3px}.can canvas{height:66px}.can button,.can select{padding:0 5px;font-size:13px}#volume{width:80px}.riga{gap:6px 8px}button,select,.bot{padding:0 9px}}
+#pannello>button{justify-self:start}
+@media(max-height:600px){.can canvas{height:44px}.can h2,#esito{display:none}.can{padding:4px 3px}header{padding-bottom:6px}}
+@media(max-height:480px){.can{display:flex;gap:4px;align-items:center}.can canvas{width:40%;min-width:44px;height:38px}.can .com{flex:1;flex-wrap:nowrap}.molti .can{flex-basis:180px}}

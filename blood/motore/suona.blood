@@ -1,0 +1,669 @@
+/// Il motore: tempo, voci, ripetizione, studio. Un solo filo, 48000 campioni al secondo.
+/// Fino a 16 canali; ognuno ha un timbro: 0 quadra, 1 onda, 2 rumore, gli altri in timbri.blood.
+namespace motore
+
+priv const VOCI: u64 = 64
+pub const CANALI: u64 = 16
+priv const SEMPRE: f64 = 1.0e18
+/// Quanto prima della nota vale già la pressione del tasto, e larghezza di un accordo.
+priv const ANTICIPO: f64 = 0.25
+priv const ACCORDO: f64 = 0.04
+
+@derive(Copy)
+priv struct Voce {
+    viva: bool = false
+    rilascio: bool = false
+    /// Suonata da chi studia, non dal brano.
+    mano: bool = false
+    canale: u8 = 0
+    timbro: u8 = 0
+    tasto: u8 = 0
+    hz: f32 = 440.0
+    fine: f64 = 0.0
+    forza: f32 = 1.0
+    env: f32 = 0.0
+    sale: bool = true
+    cala: f32 = 0.0
+    tiene: f32 = 1.0
+    osc: audio.ChipOsc = audio.ChipOsc {}
+    fase: f32 = 0.0
+    eta: u32 = 0
+    s: Suono = Suono {}
+}
+
+pub struct Motore {
+    b: Brano
+    ha_vgm: bool
+    vgm: Vgm
+    voci: [Voce; 64]
+    parti: [u8; 64]
+    /// Canali in uso.
+    quanti: u64
+    timbro: [u8; 16]
+    duty: [u8; 16]
+    /// Le onde già centrate sullo zero: quattro del Game Boy, poi quelle di altre macchine.
+    onde: [[f32; 32]; 7]
+    /// Memoria delle corde pizzicate, un posto per voce.
+    corde: Vec<f32>
+    /// Insieme di suoni scelto; con i registri del Game Boy, 0 = circuito originale.
+    suoni: u8 = 0
+    originale: bool = true
+    pos: f64 = -1.5
+    vel: f64 = 1.0
+    suona: bool = false
+    finito: bool = false
+    prossima: u64 = 0
+    muto: [bool; 16] = [false; 16]
+    vol: [f32; 16] = [1.0; 16]
+    volume: f32 = 0.8
+    da: f64 = 0.0
+    a: f64 = 0.0
+    studio: [bool; 16] = [false; 16]
+    ottava: bool = false
+    attende: bool = false
+    respiro: f32 = 1.0
+    gruppo: bool = false
+    gruppo_t: f64 = 0.0
+    gruppo_i: u64 = 0
+    manca: [u64; 2] = [0, 0]
+    giuste: u32 = 0
+    sbagliate: u32 = 0
+}
+
+/// Quattro onde a 4 bit scelte per il canale onda.
+pub fn tabella(n: u8) -> [u8; 32] {
+    match n {
+        0 => [2, 6, 10, 13, 15, 15, 14, 14, 13, 12, 12, 11, 10, 10, 9, 8, 8, 7, 6, 6, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0, 0, 1]
+        1 => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+        2 => [15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0, 0]
+        _ => [8, 13, 15, 13, 9, 6, 6, 8, 11, 12, 11, 8, 5, 4, 5, 7, 8, 8, 8, 9, 11, 11, 9, 6, 3, 3, 5, 6, 5, 2, 0, 3]
+    }
+}
+
+priv fn onde_pronte() -> [[f32; 32]; 7] {
+    let o: [[f32; 32]; 7] = [[0.0; 32]; 7]
+    altre_onde(mut o)
+    for n in 0..4 {
+        let t = tabella(n.to_u8())
+        let media: f32 = 0.0
+        for k in 0..32 { media += t[k].to_f32() / 32.0 }
+        for k in 0..32 { o[n][k] = (t[k].to_f32() - media) / 7.5 }
+    }
+    o
+}
+
+/// La batteria (canale MIDI 10) è rumore in qualunque canale finisca.
+pub fn Motore.batte(m: Motore, n: NotaMidi) -> bool {
+    if m.ha_vgm { n.canale == 3 } else { n.canale == 9 || tamburi(m.timbro[m.canale_di(n)]) }
+}
+
+priv fn tamburi(t: u8) -> bool { t == 2 || t == BATTERIA }
+
+/// Timbro di una nota: la batteria finita su un canale melodico tiene il suo.
+priv fn Motore.timbro_di(m: Motore, n: NotaMidi) -> u8 {
+    let t = m.timbro[m.canale_di(n)]
+    if !m.batte(n) || tamburi(t) { return t }
+    let (_, _, batteria) = insieme(m.suoni)
+    batteria
+}
+
+/// Nota da lasciare a chi studia.
+priv fn Motore.da_studiare(m: Motore, n: NotaMidi) -> bool { m.studio[m.canale_di(n)] && !m.batte(n) }
+
+pub fn Motore.canale_di(m: Motore, n: NotaMidi) -> u64 { m.parti[n.parte.to_u64()].to_u64() }
+
+priv fn accendi(mut m: Motore, c: u64, timbro: u8, tasto: u8, forza: u8, fine: f64, mano: bool) {
+    let s: u64 = 0
+    let meglio: u32 = 0
+    for i in 0..VOCI {
+        let v = m.voci[i]
+        // Prima un posto libero, poi una voce che sta finendo, poi la più vecchia.
+        let p: u32 = if !v.viva { std.u32.MAX } else if v.rilascio { 2_000_000_000 + v.eta } else { v.eta }
+        if p >= meglio {
+            meglio = p
+            s = i
+        }
+    }
+    let v = Voce { viva: true, mano: mano, canale: c.to_u8(), timbro: timbro, tasto: tasto, fine: fine }
+    v.forza = 0.35 + 0.65 * forza.to_f32() / 127.0
+    v.hz = 440.0 * std.f64.pow(2.0, (tasto.to_f64() - 69.0) / 12.0).to_f32()
+    if timbro > 2 {
+        // Un tamburo suona per intero, qualunque sia la durata scritta.
+        if timbro == BATTERIA { v.fine = SEMPRE }
+        v.s = suono_nuovo(timbro, tasto, v.hz, v.forza, mut m.corde, s * CORDA)
+        m.voci[s] = v
+        return
+    }
+    let ms: f32 = 400.0
+    v.tiene = 0.6
+    if timbro == 1 { v.tiene = 1.0 }
+    if timbro == 2 {
+        v.tiene = 0.0
+        let (h, d): (f32, f32) = match tasto {
+            35 | 36 | 41 | 43 | 45 => (110.0, 60.0)
+            42 | 44 | 54 | 69 | 70 => (6000.0, 25.0)
+            46 | 49 | 51 | 52 | 55 | 57 | 59 => (5000.0, 160.0)
+            _ => (1400.0, 70.0)
+        }
+        v.hz = h
+        ms = d
+    }
+    v.cala = 1.0 / (ms * 48.0)
+    v.osc = audio.ChipOsc.new(tasto.to_u64())
+    m.voci[s] = v
+}
+
+priv fn Voce.passo(mut v: Voce, duty: u8, onde: [[f32; 32]; 7], mut corde: Vec<f32>, posto: u64) -> f32 {
+    if v.eta < 1_000_000_000 { v.eta += 1 }
+    if v.timbro > 2 {
+        let x = v.s.passo(mut corde, posto * CORDA, onde, v.rilascio)
+        v.viva = v.s.viva
+        return x * v.forza
+    }
+    if v.rilascio {
+        v.env -= 1.0 / 480.0
+        if v.env <= 0.0 {
+            v.viva = false
+            return 0.0
+        }
+    } else if v.sale {
+        v.env += 1.0 / 96.0
+        if v.env >= 1.0 { v.sale = false }
+    } else {
+        v.env += (v.tiene - v.env) * v.cala
+    }
+    let x = match v.timbro {
+        0 => v.osc.step_pulse(v.hz, duty_da(duty.to_u32()))
+        1 => {
+            let s: f32 = 0.0
+            for _ in 0..4 {
+                v.fase += v.hz / 192000.0
+                if v.fase >= 1.0 { v.fase -= 1.0 }
+                s += onde[duty.to_u64() % 4][(v.fase * 32.0).to_u64() % 32]
+            }
+            s * 0.325
+        }
+        _ => v.osc.step_noise(v.hz, false) * 0.8
+    }
+    x * v.env * v.forza
+}
+
+priv fn rilascia(mut m: Motore, anche_mano: bool) {
+    for i in 0..VOCI { if anche_mano || !m.voci[i].mano { m.voci[i].rilascio = true } }
+}
+
+priv fn si_studia(m: Motore) -> bool {
+    for i in 0..CANALI { if m.studio[i] { return true } }
+    false
+}
+
+/// Cerca il prossimo accordo da suonare, a partire dalla nota `da`.
+priv fn prossimo_gruppo(mut m: Motore, da: u64) {
+    m.gruppo = false
+    m.manca = [0, 0]
+    if !si_studia(m) { return }
+    let i = da
+    let n = m.b.note.len()
+    while i < n {
+        let x = m.b.note[i]
+        if m.gruppo && x.inizio > m.gruppo_t + ACCORDO { break }
+        if m.da_studiare(x) {
+            if !m.gruppo {
+                m.gruppo = true
+                m.gruppo_t = x.inizio
+            }
+            let k = x.tasto.to_u64()
+            m.manca[k / 64] = m.manca[k / 64] | (1u64 << (k % 64))
+        }
+        i += 1
+    }
+    m.gruppo_i = i
+}
+
+/// Prima nota che comincia da `t` in poi.
+priv fn indice(m: Motore, t: f64) -> u64 {
+    let lo: u64 = 0
+    let hi = m.b.note.len()
+    while lo < hi {
+        let k = (lo + hi) / 2
+        if m.b.note[k].inizio < t { lo = k + 1 } else { hi = k }
+    }
+    lo
+}
+
+/// Riaccende le note già cominciate alla posizione attuale.
+priv fn riprendi(mut m: Motore) {
+    if !m.suona || (m.ha_vgm && m.originale) { return }
+    for i in 0..m.prossima {
+        let x = m.b.note[i]
+        let c = m.canale_di(x)
+        if x.inizio + x.durata > m.pos + 0.03 && !m.batte(x) && !m.studio[c] {
+            let t = m.timbro[c]
+            accendi(mut m, c, t, x.tasto, x.forza, x.inizio + x.durata, false)
+        }
+    }
+}
+
+pub fn Motore.vai(mut m: Motore, t: f64) {
+    let prima = m.pos
+    m.pos = std.num.clamp(t, -1.5, m.b.durata)
+    m.finito = false
+    m.attende = false
+    rilascia(mut m, false)
+    m.prossima = indice(m, m.pos)
+    prossimo_gruppo(mut m, m.prossima)
+    if m.ha_vgm {
+        if m.pos < prima { m.vgm.torna() }
+        let p = m.pos
+        m.vgm.avanza(p)
+    }
+    riprendi(mut m)
+}
+
+priv fn suono_vgm(mut m: Motore, avanti: bool) -> f32 {
+    let p = m.pos
+    if avanti { m.vgm.avanza(p) }
+    let s: f32 = 0.0
+    for i in 0..4 {
+        let x = m.vgm.apu.campione(i)
+        if !m.muto[i] && !m.studio[i] { s += x * m.vol[i] }
+    }
+    let n = m.vgm.apu.nr50
+    s * ((n & 7) + ((n >> 4) & 7) + 2).to_f32() / 16.0
+}
+
+pub fn Motore.rendi(mut m: Motore, mut out: [f32]) {
+    let ha_vgm = m.ha_vgm && m.originale
+    let n = m.b.note.len()
+    for s in 0..out.len() {
+        m.attende = false
+        if m.suona {
+            let nuova = m.pos + m.vel / 48000.0
+            if m.gruppo && nuova >= m.gruppo_t {
+                m.attende = true
+            } else {
+                m.pos = nuova
+                while m.prossima < n && m.b.note[m.prossima].inizio <= m.pos {
+                    let x = m.b.note[m.prossima]
+                    let c = m.canale_di(x)
+                    let t = m.timbro_di(x)
+                    if !ha_vgm && !m.da_studiare(x) { accendi(mut m, c, t, x.tasto, x.forza, x.inizio + std.num.max(x.durata, 0.02), false) }
+                    m.prossima += 1
+                }
+                if m.a > m.da && m.pos >= m.a {
+                    let da = m.da
+                    m.vai(da)
+                } else if m.pos >= m.b.durata + 0.3 {
+                    m.suona = false
+                    m.finito = true
+                    rilascia(mut m, false)
+                }
+            }
+        }
+        // Mentre si aspetta la nota, l'accompagnamento sfuma invece di ronzare.
+        m.respiro += if m.attende { (0.0 - m.respiro) * 0.00005 } else { (1.0 - m.respiro) * 0.004 }
+        let x: f32 = 0.0
+        for i in 0..VOCI {
+            if !m.voci[i].viva { continue }
+            if m.pos >= m.voci[i].fine { m.voci[i].rilascio = true }
+            let c = m.voci[i].canale.to_u64()
+            let d = m.duty[c]
+            let y = m.voci[i].passo(d, m.onde, mut m.corde, i) * m.vol[c]
+            if m.voci[i].mano { x += y } else if !m.muto[c] { x += y * m.respiro }
+        }
+        if ha_vgm && m.suona {
+            let av = !m.attende
+            x += suono_vgm(mut m, av) * m.respiro * 1.2
+        }
+        x = x * 0.3 * m.volume
+        // Tetto morbido: sotto 0,6 non tocca nulla.
+        let e = x.abs()
+        out[s] = if e > 0.6 { x / (e + 0.4) } else { x }
+    }
+}
+
+pub fn Motore.tasto(mut m: Motore, k: u8, forza: u8, giu: bool) {
+    if !giu {
+        for i in 0..VOCI { if m.voci[i].mano && m.voci[i].tasto == k { m.voci[i].rilascio = true } }
+        return
+    }
+    let c: u64 = 0
+    for i in 0..CANALI {
+        if m.studio[i] {
+            c = i
+            break
+        }
+    }
+    let t = if tamburi(m.timbro[c]) { 0 } else { m.timbro[c] }
+    accendi(mut m, c, t, k, forza, SEMPRE, true)
+    if !m.suona || !m.gruppo { return }
+    let trovato: u64 = 128
+    if m.pos >= m.gruppo_t - ANTICIPO * std.num.max(m.vel, 0.25) - 0.0001 {
+        for j in 0..128 {
+            let vale = j == k.to_u64() || (m.ottava && j % 12 == k.to_u64() % 12)
+            if vale && trovato == 128 && (m.manca[j / 64] & (1u64 << (j % 64))) != 0 { trovato = j }
+        }
+    }
+    if trovato == 128 {
+        if m.sbagliate < 1_000_000 { m.sbagliate += 1 }
+        return
+    }
+    m.manca[trovato / 64] = m.manca[trovato / 64] ^ (1u64 << (trovato % 64))
+    if m.giuste < 1_000_000 { m.giuste += 1 }
+    if m.manca[0] == 0 && m.manca[1] == 0 {
+        let g = m.gruppo_i
+        prossimo_gruppo(mut m, g)
+    }
+}
+
+/// Divide le note in parti: ogni coppia traccia-canale è una parte, al massimo 64.
+priv fn dividi(mut b: Brano) {
+    let chiavi: Vec<u32> = []
+    for i in 0..b.note.len() {
+        let c = b.note[i].traccia % 1_000_000 * 16 + b.note[i].canale.to_u32()
+        let p: u64 = 0
+        while p < chiavi.len() && chiavi[p] != c { p += 1 }
+        if p == chiavi.len() { if p == 64 { p = 63 } else { chiavi.push(c) } }
+        b.note[i].parte = p.to_u8()
+    }
+}
+
+/// Distribuisce le parti su `voluti` canali, 0 = uno per parte fino a 16.
+/// Se i canali non bastano le parti melodiche girano a turno; la batteria sta da sola se c'è posto.
+priv fn Motore.distribuisci(mut m: Motore, voluti: u64) {
+    if m.ha_vgm { return }
+    let batte: [bool; 64] = [false; 64]
+    let parti: u64 = 0
+    for i in 0..m.b.note.len() {
+        let x = m.b.note[i]
+        let p = x.parte.to_u64()
+        batte[p] = x.canale == 9
+        if p + 1 > parti { parti = p + 1 }
+    }
+    let melodiche: u64 = 0
+    for p in 0..parti { if !batte[p] { melodiche += 1 } }
+    let batteria: u64 = if melodiche < parti { 1 } else { 0 }
+    let n = if voluti == 0 { std.num.min(melodiche + batteria, CANALI) } else { std.num.min(voluti, CANALI) }
+    let posti = if batteria == 1 && n > 1 { n - 1 } else { n }
+    m.quanti = n
+    let q: u64 = 0
+    for p in 0..parti {
+        if batte[p] { m.parti[p] = if n > 1 { posti.to_u8() } else { 0 } } else {
+            m.parti[p] = (q % posti).to_u8()
+            q += 1
+        }
+    }
+    m.vesti()
+}
+
+/// Sceglie i timbri dei canali secondo l'insieme di suoni, senza spostare le parti.
+priv fn Motore.vesti(mut m: Motore) {
+    let (melodia, basso, batteria) = insieme(m.suoni)
+    for i in 0..CANALI {
+        m.timbro[i] = melodia[i % 4]
+        m.duty[i] = (3 - i % 4).to_u8()
+    }
+    let somma: [f64; 64] = [0.0; 64]
+    let quante: [f64; 64] = [0.0; 64]
+    let programma: [u8; 64] = [0; 64]
+    let batte: [bool; 64] = [false; 64]
+    let melodiche: [u64; 16] = [0; 16]
+    let colpi: [bool; 16] = [false; 16]
+    for i in 0..m.b.note.len() {
+        let x = m.b.note[i]
+        let p = x.parte.to_u64()
+        if quante[p] == 0.0 {
+            programma[p] = x.programma
+            batte[p] = if m.ha_vgm { x.canale == 3 } else { x.canale == 9 }
+            let c = m.parti[p].to_u64()
+            if batte[p] { colpi[c] = true } else {
+                // Lo strumento è quello della prima parte che arriva sul canale.
+                if m.suoni == 9 && !m.ha_vgm && melodiche[c] == 0 { m.timbro[c] = da_programma(x.programma) }
+                melodiche[c] += 1
+            }
+        }
+        somma[p] += x.tasto.to_f64()
+        quante[p] += 1.0
+    }
+    // La parte più grave prende il basso, se ha un canale tutto suo.
+    let grave: u64 = 99
+    let tante: u64 = 0
+    for p in 0..64 {
+        if quante[p] == 0.0 || batte[p] { continue }
+        tante += 1
+        if grave == 99 || somma[p] / quante[p] < somma[grave] / quante[grave] { grave = p }
+    }
+    if m.ha_vgm {
+        m.timbro[2] = basso
+        m.duty[2] = 0
+        m.timbro[3] = batteria
+        return
+    }
+    if tante > 1 {
+        let c = m.parti[grave].to_u64()
+        if melodiche[c] == 1 && m.suoni != 9 {
+            m.timbro[c] = basso
+            m.duty[c] = 0
+        }
+    }
+    for c in 0..CANALI { if colpi[c] && melodiche[c] == 0 { m.timbro[c] = batteria } }
+}
+
+priv fn e_gbs(d: [u8]) -> bool { d.len() >= 4 && d[0] == 'G' && d[1] == 'B' && d[2] == 'S' }
+
+pub fn apri_motore(d: [u8], brano: u32, secondi: u32) -> Motore fails { MidiRotto } {
+    let gbs = e_gbs(d)
+    if gbs || (d.len() >= 4 && d[0] == 'V' && d[1] == 'g' && d[2] == 'm' && d[3] == ' ') {
+        let (b, v) = if gbs { apri_gbs(d, brano, secondi)? } else { apri_vgm(d)? }
+        let m = Motore { b: move b, ha_vgm: true, vgm: move v, voci: [Voce {}; 64], parti: [0; 64], quanti: 4, timbro: [0; 16], duty: [2; 16], onde: onde_pronte(), corde: Vec.filled(VOCI * CORDA, 0.0) }
+        for i in 0..4 { m.parti[i] = i.to_u8() }
+        m.timbro[2] = 1
+        m.duty[2] = 0
+        m.timbro[3] = 2
+        return m
+    }
+    let b = apri_midi(d)?
+    dividi(mut b)
+    let m = Motore { b: move b, ha_vgm: false, vgm: Vgm { regs: [] }, voci: [Voce {}; 64], parti: [0; 64], quanti: 1, timbro: [0; 16], duty: [2; 16], onde: onde_pronte(), corde: Vec.filled(VOCI * CORDA, 0.0) }
+    m.distribuisci(0)
+    m
+}
+
+/// Quanti canali, poi per ognuno timbro e duty: 33 numeri.
+@export("sy_mot_canali")
+pub fn mot_canali(h: u64, mut out: [f64]) -> u32 {
+    if out.len() < 33 { return 0 }
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    out[0] = m.quanti.to_f64()
+    for i in 0..CANALI {
+        out[1 + i * 2] = m.timbro[i].to_f64()
+        out[2 + i * 2] = m.duty[i].to_f64()
+    }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    1
+}
+
+/// `brano` e `secondi` contano solo per i GBS.
+/// `esito`: codice, posizione, note, tracce, formato (9 = VGM, 10 = GBS), durata in ms, battute, brani nel file, primo brano.
+@export("sy_mot_apri")
+pub fn mot_apri(d: [u8], brano: u32, secondi: u32, mut esito: [u32]) -> u64 {
+    if esito.len() < 9 { return 0 }
+    for i in 0..9 { esito[i] = 0 }
+    if e_gbs(d) && d.len() > 0x70 {
+        esito[7] = d[4].to_u32()
+        esito[8] = if d[5] > 0 && d[5] <= d[4] { d[5].to_u32() - 1 } else { 0 }
+    }
+    let r: Result<Motore, MidiRotto> = try { .Ok(apri_motore(d, brano, secondi)?) } catch { e => .Err(e) }
+    match move r {
+        .Err(e) => {
+            esito[0] = e.codice
+            esito[1] = e.dove.to_u32()
+            0
+        }
+        .Ok(m) => {
+            esito[2] = m.b.note.len().to_u32()
+            esito[3] = m.b.tracce
+            esito[4] = m.b.formato
+            esito[5] = if m.b.durata < 4000000.0 { (m.b.durata * 1000.0).to_u32() } else { std.u32.MAX }
+            esito[6] = m.b.battute.len().to_u32()
+            match std.hot.try_box_new<Motore>(move m) {
+                .Ok(h) => h
+                .Err(_) => {
+                    esito[0] = TROPPO
+                    0
+                }
+            }
+        }
+    }
+}
+
+@export("sy_mot_chiudi")
+pub fn mot_chiudi(h: u64) -> u32 { if std.hot.try_box_drop<Motore>(h) { 1 } else { 0 } }
+
+/// Il brano di registri come file VGM; con `out` vuoto restituisce i byte che servono.
+@export("sy_mot_vgm")
+pub fn mot_vgm(h: u64, mut out: [u8]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let n: u64 = if m.ha_vgm { scrivi_vgm(m.vgm, m.b.durata, mut out) } else { 0 }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    n.to_u32()
+}
+
+@export("sy_mot_rendi")
+pub fn mot_rendi(h: u64, mut out: [f32]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    m.rendi(mut out)
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    1
+}
+
+/// 8 numeri per nota: inizio, durata, tasto, forza, canale, parte, duty (255 = ignoto), 1 se batteria.
+@export("sy_mot_note")
+pub fn mot_note(h: u64, mut out: [f64]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let n = std.num.min(m.b.note.len(), out.len() / 8)
+    for i in 0..n {
+        let x = m.b.note[i]
+        let o = i * 8
+        out[o] = x.inizio
+        out[o + 1] = x.durata
+        out[o + 2] = x.tasto.to_f64()
+        out[o + 3] = x.forza.to_f64()
+        out[o + 4] = m.canale_di(x).to_f64()
+        out[o + 5] = x.parte.to_f64()
+        out[o + 6] = x.duty.to_f64()
+        out[o + 7] = if m.batte(x) { 1.0 } else { 0.0 }
+    }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    n.to_u32()
+}
+
+@export("sy_mot_battute")
+pub fn mot_battute(h: u64, mut out: [f64]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let n = std.num.min(m.b.battute.len(), out.len())
+    for i in 0..n { out[i] = m.b.battute[i] }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    n.to_u32()
+}
+
+/// Comandi: 1 suona, 2 vai a, 3 velocità, 4 duty, 5 muto, 6 inizio ripetizione, 7 fine ripetizione,
+/// 8 volume, 9 studia, 10 ottava libera, 11 canale di una parte, 12 volume canale, 13 azzera punti,
+/// 14 timbro, 15 numero di canali (0 = automatico), 16 insieme di suoni (vedi timbri.blood).
+@export("sy_mot_set")
+pub fn mot_set(h: u64, cosa: u32, i: u32, v: f64) -> u32 {
+    if !(v > -1.0e9 && v < 1.0e9) { return 0 }
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    let k = i.to_u64()
+    let si = v > 0.5
+    let quanti = m.quanti.to_f64()
+    let ok: u32 = 1
+    match cosa {
+        1 => {
+            if si && m.finito { m.vai(-1.5) }
+            if si != m.suona {
+                m.suona = si
+                if si { riprendi(mut m) } else { rilascia(mut m, false) }
+            }
+        }
+        2 => m.vai(v)
+        3 => m.vel = std.num.clamp(v, 0.1, 4.0)
+        4 if k < CANALI => m.duty[k] = std.num.clamp(v, 0.0, 3.0).to_u8()
+        5 if k < CANALI => m.muto[k] = si
+        6 => m.da = std.num.clamp(v, -1.5, m.b.durata)
+        7 => m.a = std.num.clamp(v, -1.5, m.b.durata)
+        8 => m.volume = std.num.clamp(v, 0.0, 1.0).to_f32()
+        9 if k < CANALI => {
+            m.studio[k] = si
+            let p = m.pos
+            m.vai(p)
+        }
+        10 => m.ottava = si
+        11 if k < 64 && v >= 0.0 && v < quanti && !m.ha_vgm => {
+            m.parti[k] = v.to_u8()
+            let p = m.pos
+            m.vai(p)
+        }
+        12 if k < CANALI => m.vol[k] = std.num.clamp(v, 0.0, 1.0).to_f32()
+        13 => {
+            m.giuste = 0
+            m.sbagliate = 0
+        }
+        14 if k < CANALI && !(m.ha_vgm && m.originale) => {
+            m.timbro[k] = std.num.clamp(v, 0.0, 45.0).to_u8()
+            let p = m.pos
+            m.vai(p)
+        }
+        15 if !m.ha_vgm => {
+            m.distribuisci(std.num.clamp(v, 0.0, 16.0).to_u64())
+            m.studio = [false; 16]
+            m.muto = [false; 16]
+            let p = m.pos
+            m.vai(p)
+        }
+        16 => {
+            m.suoni = std.num.clamp(v, 0.0, 9.0).to_u8()
+            m.originale = m.suoni == 0
+            m.vesti()
+            let p = m.pos
+            m.vai(p)
+        }
+        _ => ok = 0
+    }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    ok
+}
+
+@export("sy_mot_tasto")
+pub fn mot_tasto(h: u64, k: u32, forza: u32, giu: u32) -> u32 {
+    if k > 127 || forza > 127 { return 0 }
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    m.tasto(k.to_u8(), forza.to_u8(), giu != 0)
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    1
+}
+
+/// Posizione, suona, attende, finito, giuste, sbagliate, poi 4 gruppi da 32 tasti ancora da premere.
+@export("sy_mot_stato")
+pub fn mot_stato(h: u64, mut out: [f64]) -> u32 {
+    if out.len() < 10 { return 0 }
+    let .Some(m) = std.hot.try_box_take<Motore>(h) else { return 0 }
+    out[0] = m.pos
+    out[1] = if m.suona { 1.0 } else { 0.0 }
+    out[2] = if m.attende { 1.0 } else { 0.0 }
+    out[3] = if m.finito { 1.0 } else { 0.0 }
+    out[4] = m.giuste.to_f64()
+    out[5] = m.sbagliate.to_f64()
+    for i in 0..4 { out[6 + i] = ((m.manca[i / 2] >> (i % 2 * 32)) & 0xFFFFFFFF).to_f64() }
+    let _ = std.hot.try_box_put<Motore>(h, move m)
+    1
+}
+
+/// Copia una delle onde a 4 bit, per disegnarla.
+@export("sy_onda")
+pub fn onda(n: u32, mut out: [f64]) -> u32 {
+    if n > 3 || out.len() < 32 { return 0 }
+    let t = tabella(n.to_u8())
+    for i in 0..32 { out[i] = t[i].to_f64() }
+    1
+}

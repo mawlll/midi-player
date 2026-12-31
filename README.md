@@ -1,0 +1,92 @@
+# MIDI Player
+
+**Falling notes on a piano keyboard, with every channel taken apart like a Game Boy soundtrack video.**
+
+Open a MIDI, VGM or GBS file: the notes fall on the keyboard, and each channel shows its waveform, duty cycle and current note. You can listen, slow down, loop a passage, mute channels, or switch on study mode and play the part yourself while the song waits for you.
+
+The sound engine, the file readers and the Game Boy emulation are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. Files stay in your browser: nothing is uploaded. The interface is in Italian.
+
+![A MIDI song with musical instruments](immagini/midi.png)
+
+## Start
+
+You need [Node.js](https://nodejs.org) 20 or newer, on Windows, macOS or Linux. There is nothing else to install and nothing to compile.
+
+```
+git clone https://github.com/mawlll/midi-player.git
+cd midi-player
+node avvia.mjs
+```
+
+Then open <http://127.0.0.1:8097>. Set the `PORTA` environment variable to use another port.
+
+**As an app, in its own window:** `node installa.mjs` adds an icon to the Desktop and Start menu on Windows, to `~/Applications` on macOS, to the applications menu on Linux. `node installa.mjs --togli` removes it. Leave the folder where it is after installing. The separate window needs Edge, Chrome, Brave or Chromium; without one, your default browser opens.
+
+**With Docker**, on x86-64 or ARM64:
+
+```
+docker compose up -d --build
+```
+
+The `web` folder is a plain static site, so any web server can host it. Outside your own computer it must be served over HTTPS, or the browser will not start the audio.
+
+## What it opens
+
+| File | What you get |
+|---|---|
+| `.mid`, `.midi` | Formats 0 and 1, tempo and time signature changes, up to 200,000 notes |
+| `.vgm`, `.vgz` | Game Boy register logs, played by an emulated sound chip |
+| `.gbs` | Game Boy music programs, run on an emulated processor. You choose the song and how long to play it |
+
+## Playing along
+
+- **MIDI keyboards and digital pianos**, over USB, or Bluetooth if your system pairs them. The sustain pedal works. The browser must support Web MIDI: Chrome, Edge and Firefox do, Safari does not.
+- **Computer keys**: two octaves from the start. In the settings (Impostazioni) you can bind any key to any note.
+- **Mouse or fingers** on the keyboard on screen. On a phone choose 1 or 2 octaves in *Tasti* to get wide keys.
+
+Acoustic instruments cannot be used: the program does not listen through the microphone.
+
+## Sounds
+
+Ten sets: Game Boy, NES, Master System, Mega Drive, Commodore 64, Super Nintendo, PC Engine, Atari 2600, arcade, and musical instruments, which follows the instruments named in the MIDI file. You can also pick one of 46 sounds for each channel.
+
+Everything is calculated, with no recorded samples. The instruments are imitations: a real piano sounds better.
+
+![A Game Boy music program](immagini/gbs.png)
+
+## Limits
+
+- MIDI format 2 is not supported. An instrument change in the middle of a part is ignored: the first one counts.
+- VGM and GBS are for the Game Boy only. GBS programs that rely on interrupts may not play.
+- VGM and GBS were tested with files made for this project, not with files from commercial games.
+- MP3 and video files are not supported.
+
+## Building the engine
+
+`web/motore.wasm` is already built. To rebuild it you need Docker; on Windows, use Git Bash.
+
+```
+sh compila.sh
+```
+
+The first run builds an image with the pinned Blood 0.0.28 compiler. After that it works offline and gives the same file, byte for byte.
+
+| Folder | Content |
+|---|---|
+| `blood/motore/` | Engine: MIDI, VGM and GBS readers, processor and sound chip emulation, sounds, playback and study mode |
+| `blood/audio/` | Audio package copied from the Blood repository |
+| `web/` | The page, and the compiled engine |
+| `prove/` | Tests |
+
+## Tests
+
+```
+node prove/tutte.mjs     # engine and server, no dependencies
+sh prove/browser.sh      # the page in Chromium, Firefox and WebKit, needs Docker
+```
+
+The first covers note timing, every arithmetic instruction of the processor, tuning and loudness of the sounds, and tens of thousands of damaged files.
+
+## License
+
+GPL-3.0-or-later. Third-party parts are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

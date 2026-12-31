@@ -1,0 +1,13 @@
+# solo di questo computer
+docker-compose.override.yml
+.env
+PIANO.md
+dati/
+finestra/
+prove/foto/
+prove/locale/
+.codegraph/
+graphify-out/
+node_modules/
+__pycache__/
+.DS_Store

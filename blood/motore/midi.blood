@@ -1,0 +1,328 @@
+/// Lettura di file MIDI standard, formati 0 e 1. Il file non è fidato: ogni lettura è controllata
+/// e un file rotto dà un errore con codice e posizione, mai un blocco del modulo.
+namespace motore
+
+pub const NON_MIDI: u32 = 1
+pub const TRONCATO: u32 = 2
+pub const FORMATO: u32 = 3
+pub const DIVISIONE: u32 = 4
+pub const EVENTO: u32 = 5
+pub const TROPPO: u32 = 6
+pub const SENZA_NOTE: u32 = 7
+pub const SENZA_GB: u32 = 8
+
+pub const MAX_BYTE: u64 = 16_777_216
+pub const MAX_NOTE: u64 = 200_000
+priv const NESSUNA: u32 = 4_294_967_295
+
+@derive(Copy, Eq, Show)
+pub struct MidiRotto { codice: u32, dove: u64 }
+
+@derive(Copy)
+pub struct NotaMidi {
+    da_tick: u64
+    a_tick: u64
+    inizio: f64
+    durata: f64
+    tasto: u8
+    forza: u8
+    canale: u8
+    traccia: u32
+    /// Gruppo traccia-canale di provenienza.
+    parte: u8 = 0
+    /// Duty letto dal file, 255 se il file non lo dice.
+    duty: u8 = 255
+    /// Strumento chiesto dal file, 0-127.
+    programma: u8 = 0
+}
+
+pub struct Brano {
+    note: Vec<NotaMidi>
+    durata: f64
+    tracce: u32
+    formato: u32
+    /// Inizio di ogni battuta, in secondi.
+    battute: Vec<f64> = []
+}
+
+/// Cambio di tempo: microsecondi per quarto da un certo tick.
+@derive(Copy)
+priv struct Tempo { tick: u64, us: u64 }
+
+/// Cambio di metro: durata di una battuta in quarti.
+@derive(Copy)
+priv struct Metro { tick: u64, quarti: f64 }
+
+/// Cambio di strumento su un canale.
+@derive(Copy)
+priv struct Cambio { tick: u64, canale: u8, programma: u8 }
+
+/// Tratto a velocità costante.
+@derive(Copy)
+priv struct Tratto { tick: u64, sec: f64, per_tick: f64 }
+
+priv fn rotto(codice: u32, dove: u64) -> MidiRotto { MidiRotto { codice: codice, dove: dove } }
+
+priv fn leggi(d: [u8], mut p: u64, fine: u64) -> u8 fails { MidiRotto } {
+    if p >= fine { fail rotto(TRONCATO, p) }
+    let b = d[p]
+    p += 1
+    b
+}
+
+/// Byte di dati: il bit alto deve essere spento.
+priv fn dato(d: [u8], mut p: u64, fine: u64) -> u8 fails { MidiRotto } {
+    let b = leggi(d, mut p, fine)?
+    if b >= 128 { fail rotto(EVENTO, p - 1) }
+    b
+}
+
+priv fn intero(d: [u8], mut p: u64, fine: u64, quanti: u64) -> u64 fails { MidiRotto } {
+    let v: u64 = 0
+    for _ in 0..quanti { v = v * 256 + leggi(d, mut p, fine)?.to_u64() }
+    v
+}
+
+/// Numero a lunghezza variabile, al massimo 4 byte.
+priv fn variabile(d: [u8], mut p: u64, fine: u64) -> u64 fails { MidiRotto } {
+    let v: u64 = 0
+    for _ in 0..4 {
+        let b = leggi(d, mut p, fine)?.to_u64()
+        v = v * 128 + (b & 127)
+        if b < 128 { return v }
+    }
+    fail rotto(EVENTO, p)
+}
+
+priv fn salta(mut p: u64, fine: u64, n: u64) fails { MidiRotto } {
+    if n > fine - p { fail rotto(TRONCATO, p) }
+    p += n
+}
+
+priv fn traccia(d: [u8], da: u64, fine: u64, num: u32, mut note: Vec<NotaMidi>, mut tempi: Vec<Tempo>, mut metri: Vec<Metro>, mut cambi: Vec<Cambio>) fails { MidiRotto } {
+    let p = da
+    let tick: u64 = 0
+    let corrente: u64 = 0
+    // Note ancora premute: una coda per ogni coppia canale-tasto, la prima premuta si chiude per prima.
+    let testa: Vec<u32> = Vec.filled(2048, NESSUNA)
+    let coda: Vec<u32> = Vec.filled(2048, NESSUNA)
+    let succ: Vec<u32> = []
+    let base = note.len()
+    while p < fine {
+        tick += variabile(d, mut p, fine)?
+        let qui = p
+        let b = leggi(d, mut p, fine)?.to_u64()
+        if b == 255 {
+            corrente = 0
+            let tipo = leggi(d, mut p, fine)?
+            let n = variabile(d, mut p, fine)?
+            let q = p
+            salta(mut p, fine, n)?
+            if tipo == 47 { break }
+            if tipo == 81 && n == 3 {
+                let us = intero(d, mut q, fine, 3)?
+                if us > 0 { tempi.push(Tempo { tick: tick, us: us }) }
+            }
+            if tipo == 88 && n >= 2 {
+                let sopra = leggi(d, mut q, fine)?
+                let sotto = leggi(d, mut q, fine)?
+                if sopra > 0 && sotto <= 6 {
+                    metri.push(Metro { tick: tick, quarti: sopra.to_f64() * 4.0 / (1u64 << sotto.to_u64()).to_f64() })
+                }
+            }
+            continue
+        }
+        if b == 240 || b == 247 {
+            corrente = 0
+            let n = variabile(d, mut p, fine)?
+            salta(mut p, fine, n)?
+            continue
+        }
+        if b > 240 { fail rotto(EVENTO, qui) }
+        if b >= 128 { corrente = b } else { p = qui }
+        if corrente == 0 { fail rotto(EVENTO, qui) }
+        let genere = corrente / 16
+        let canale = corrente % 16
+        let uno = dato(d, mut p, fine)?
+        if genere == 12 {
+            if cambi.len() < MAX_NOTE { cambi.push(Cambio { tick: tick, canale: canale.to_u8(), programma: uno }) }
+            continue
+        }
+        if genere == 13 { continue }
+        let due = dato(d, mut p, fine)?
+        if genere != 8 && genere != 9 { continue }
+        let chiave = canale * 128 + uno.to_u64()
+        if genere == 9 && due > 0 {
+            if note.len() >= MAX_NOTE { fail rotto(TROPPO, qui) }
+            let i = succ.len().to_u32()
+            note.push(NotaMidi { da_tick: tick, a_tick: tick, inizio: 0.0, durata: 0.0, tasto: uno, forza: due, canale: canale.to_u8(), traccia: num })
+            succ.push(NESSUNA)
+            if testa[chiave] == NESSUNA { testa[chiave] = i } else { succ[coda[chiave].to_u64()] = i }
+            coda[chiave] = i
+        } else if testa[chiave] != NESSUNA {
+            let i = testa[chiave].to_u64()
+            note[base + i].a_tick = tick
+            testa[chiave] = succ[i]
+        }
+    }
+    // Note mai rilasciate: finiscono con la traccia.
+    for k in 0..2048 {
+        while testa[k] != NESSUNA {
+            let i = testa[k].to_u64()
+            note[base + i].a_tick = tick
+            testa[k] = succ[i]
+        }
+    }
+}
+
+priv fn secondi(tratti: Vec<Tratto>, tick: u64) -> f64 {
+    let lo: u64 = 0
+    let hi = tratti.len()
+    while hi - lo > 1 {
+        let m = (lo + hi) / 2
+        if tratti[m].tick <= tick { lo = m } else { hi = m }
+    }
+    let t = tratti[lo]
+    t.sec + (tick - t.tick).to_f64() * t.per_tick
+}
+
+pub fn apri_midi(d: [u8]) -> Brano fails { MidiRotto } {
+    let tot = d.len()
+    if tot > MAX_BYTE { fail rotto(TROPPO, 0) }
+    if tot < 14 || d[0] != 'M' || d[1] != 'T' || d[2] != 'h' || d[3] != 'd' { fail rotto(NON_MIDI, 0) }
+    let p: u64 = 4
+    let lung = intero(d, mut p, tot, 4)?
+    if lung < 6 { fail rotto(NON_MIDI, 4) }
+    let formato = intero(d, mut p, tot, 2)?
+    if formato > 1 { fail rotto(FORMATO, 8) }
+    let _ = intero(d, mut p, tot, 2)?
+    let div = intero(d, mut p, tot, 2)?
+    salta(mut p, tot, lung - 6)?
+
+    let note: Vec<NotaMidi> = []
+    let tempi: Vec<Tempo> = []
+    let metri: Vec<Metro> = []
+    let cambi: Vec<Cambio> = []
+    let tracce: u32 = 0
+    // Meno di 8 byte in coda non sono un blocco: si ignorano, come i blocchi sconosciuti.
+    while tot - p >= 8 {
+        let nome = p
+        p += 4
+        let n = intero(d, mut p, tot, 4)?
+        if n > tot - p { fail rotto(TRONCATO, nome) }
+        if d[nome] == 'M' && d[nome + 1] == 'T' && d[nome + 2] == 'r' && d[nome + 3] == 'k' {
+            traccia(d, p, p + n, tracce, mut note, mut tempi, mut metri, mut cambi)?
+            tracce += 1
+        }
+        p += n
+    }
+    if note.len() == 0 { fail rotto(SENZA_NOTE, tot) }
+
+    let tratti: Vec<Tratto> = []
+    if div >= 32768 {
+        // Tempo in fotogrammi: i cambi di tempo non contano.
+        let fps = 256 - div / 256
+        let sotto = div % 256
+        if sotto == 0 || !(fps == 24 || fps == 25 || fps == 29 || fps == 30) { fail rotto(DIVISIONE, 12) }
+        let vero: f64 = if fps == 29 { 30000.0 / 1001.0 } else { fps.to_f64() }
+        tratti.push(Tratto { tick: 0, sec: 0.0, per_tick: 1.0 / (vero * sotto.to_f64()) })
+    } else {
+        if div == 0 { fail rotto(DIVISIONE, 12) }
+        let q = div.to_f64() * 1000000.0
+        tempi.sort_by_key({ t => t.tick })
+        let ult = Tratto { tick: 0, sec: 0.0, per_tick: 500000.0 / q }
+        for t in tempi {
+            if t.tick > ult.tick { tratti.push(ult) }
+            let s = ult.sec + (t.tick - ult.tick).to_f64() * ult.per_tick
+            ult = Tratto { tick: t.tick, sec: s, per_tick: t.us.to_f64() / q }
+        }
+        tratti.push(ult)
+    }
+
+    note.sort_by_key({ n => n.da_tick })
+    cambi.sort_by_key({ c => c.tick })
+    let strumento: [u8; 16] = [0; 16]
+    let ic: u64 = 0
+    let durata: f64 = 0.0
+    for i in 0..note.len() {
+        while ic < cambi.len() && cambi[ic].tick <= note[i].da_tick {
+            strumento[cambi[ic].canale.to_u64()] = cambi[ic].programma
+            ic += 1
+        }
+        note[i].programma = strumento[note[i].canale.to_u64()]
+        let a = secondi(tratti, note[i].da_tick)
+        let z = secondi(tratti, note[i].a_tick)
+        note[i].inizio = a
+        note[i].durata = z - a
+        if z > durata { durata = z }
+    }
+    let battute: Vec<f64> = []
+    if div < 32768 {
+        metri.sort_by_key({ m => m.tick })
+        let t: f64 = 0.0
+        let quarti: f64 = 4.0
+        let im: u64 = 0
+        while battute.len() < 20000 {
+            while im < metri.len() && metri[im].tick.to_f64() <= t + 0.5 {
+                quarti = metri[im].quarti
+                im += 1
+            }
+            let s = secondi(tratti, t.to_u64())
+            if s > durata { break }
+            battute.push(s)
+            t += quarti * div.to_f64()
+        }
+    }
+    Brano { note: move note, durata: durata, tracce: tracce, formato: formato.to_u32(), battute: move battute }
+}
+
+/// Apre un file. `esito`: codice errore, posizione errore, numero note, tracce, formato, durata in ms.
+/// Restituisce il numero opaco del brano, 0 se il file è rifiutato.
+@export("sy_midi_apri")
+pub fn midi_apri(d: [u8], mut esito: [u32]) -> u64 {
+    if esito.len() < 6 { return 0 }
+    for i in 0..6 { esito[i] = 0 }
+    let r: Result<Brano, MidiRotto> = try { .Ok(apri_midi(d)?) } catch { e => .Err(e) }
+    match move r {
+        .Err(e) => {
+            esito[0] = e.codice
+            esito[1] = e.dove.to_u32()
+            0
+        }
+        .Ok(b) => {
+            esito[2] = b.note.len().to_u32()
+            esito[3] = b.tracce
+            esito[4] = b.formato
+            esito[5] = if b.durata < 4000000.0 { (b.durata * 1000.0).to_u32() } else { std.u32.MAX }
+            match std.hot.try_box_new<Brano>(move b) {
+                .Ok(h) => h
+                .Err(_) => {
+                    esito[0] = TROPPO
+                    0
+                }
+            }
+        }
+    }
+}
+
+/// Copia le note, 6 numeri ciascuna: inizio e durata in secondi, tasto, forza, canale, traccia.
+@export("sy_midi_note")
+pub fn midi_note(h: u64, mut out: [f64]) -> u32 {
+    let .Some(b) = std.hot.try_box_take<Brano>(h) else { return 0 }
+    let n = std.num.min(b.note.len(), out.len() / 6)
+    for i in 0..n {
+        let x = b.note[i]
+        let o = i * 6
+        out[o] = x.inizio
+        out[o + 1] = x.durata
+        out[o + 2] = x.tasto.to_f64()
+        out[o + 3] = x.forza.to_f64()
+        out[o + 4] = x.canale.to_f64()
+        out[o + 5] = x.traccia.to_f64()
+    }
+    let _ = std.hot.try_box_put<Brano>(h, move b)
+    n.to_u32()
+}
+
+@export("sy_midi_chiudi")
+pub fn midi_chiudi(h: u64) -> u32 { if std.hot.try_box_drop<Brano>(h) { 1 } else { 0 } }

@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.wasm binary
+*.mid binary
+*.vgm binary
+*.gbs binary
+*.ico binary
+*.icns binary
+*.png binary
+blood/audio/** linguist-vendored
+compilatore/blood-install.sh linguist-vendored

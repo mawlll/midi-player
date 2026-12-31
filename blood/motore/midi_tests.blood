@@ -1,0 +1,52 @@
+namespace motore
+
+/// Formato 0, 96 tick per quarto, una traccia col contenuto dato.
+priv fn file(corpo: [u8]) -> Vec<u8> {
+    let v: Vec<u8> = ['M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 'M', 'T', 'r', 'k', 0, 0, 0]
+    v.push(corpo.len().to_u8())
+    for b in corpo { v.push(b) }
+    v
+}
+
+priv fn codice(d: [u8]) -> u32 { try { let _ = apri_midi(d)?; 0 } catch { e => e.codice } }
+
+test "nota a 120 al minuto, running status e forza zero" {
+    let b = apri_midi(file([0, 0x90, 60, 100, 96, 60, 0, 0, 64, 90, 48, 64, 0, 0, 0xFF, 47, 0]))?
+    assert b.note.len() == 2
+    assert b.note[0].tasto == 60 && b.note[0].forza == 100
+    assert b.note[0].inizio == 0.0 && b.note[0].durata == 0.5
+    assert b.note[1].inizio == 0.5 && b.note[1].durata == 0.25
+    assert b.durata == 0.75
+}
+
+test "cambio di tempo a metà nota" {
+    // Un quarto a 0,5 s, poi un quarto a 1 s.
+    let b = apri_midi(file([0, 0x90, 60, 100, 96, 0xFF, 81, 3, 0x0F, 0x42, 0x40, 96, 0x80, 60, 0]))?
+    assert b.note[0].durata == 1.5
+}
+
+test "stesso tasto premuto due volte: si chiude prima la prima" {
+    let b = apri_midi(file([0, 0x90, 60, 100, 96, 60, 80, 96, 60, 0, 96, 60, 0]))?
+    assert b.note[0].forza == 100 && b.note[0].durata == 1.0
+    assert b.note[1].forza == 80 && b.note[1].durata == 1.0
+}
+
+test "nota mai rilasciata finisce con la traccia" {
+    let b = apri_midi(file([0, 0x90, 60, 100, 96, 0xFF, 47, 0]))?
+    assert b.note[0].durata == 0.5
+}
+
+test "file rotti: codice giusto" {
+    assert codice([]) == NON_MIDI
+    assert codice(file([0, 0x90, 60])) == TRONCATO
+    assert codice(file([0, 60, 100])) == EVENTO
+    assert codice(file([0, 0x90, 60, 200])) == EVENTO
+    assert codice(file([0xFF, 0xFF, 0xFF, 0xFF, 0])) == EVENTO
+    assert codice(file([0, 0xFF, 47, 0])) == SENZA_NOTE
+    let f = file([0, 0x90, 60, 100, 96, 60, 0])
+    f[9] = 2
+    assert codice(f) == FORMATO
+    f[9] = 0
+    f[13] = 0
+    assert codice(f) == DIVISIONE
+}
