@@ -1,6 +1,7 @@
 // Collaudo del sito in funzione: node sito/prove.mjs http://127.0.0.1:7013   (solo Node, nessuna dipendenza)
 import http from 'node:http';
 import https from 'node:https';
+import { readdirSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:7013');
@@ -42,6 +43,7 @@ function intestazioni(r, nome = r.path) {
 const TIPI = {
   html: 'text/html', css: 'text/css', js: 'application/javascript', mjs: 'application/javascript', wasm: 'application/wasm',
   webp: 'image/webp', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', mid: 'audio/midi', mp4: 'video/mp4', xml: 'text/xml', txt: 'text/plain',
+  webmanifest: 'application/manifest+json', vgm: 'application/octet-stream', gbs: 'application/octet-stream', nsf: 'application/octet-stream',
 };
 const est = (p) => (p.match(/\.([a-z0-9]+)$/i) || [, 'html'])[1].toLowerCase();
 const attributi = (t) => Object.fromEntries([...t.matchAll(/([a-zA-Z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g)]
@@ -129,6 +131,9 @@ for (const [p, a] of alternative) {
 
 // ---- risorse, seguendo fogli di stile e moduli
 for (const f of ['motore.wasm', 'motore.js', 'voce.js', 'pixel.js', 'prova.mid']) risorse.set('/motore/' + f, 'contratto');
+// il programma in /app/: tutti i file di web/, uguali byte per byte (tranne la pagina, dove Cloudflare aggiunge il suo script)
+const WEB = new URL('../web/', import.meta.url), programma = readdirSync(WEB).filter((f) => f !== 'index.html');
+for (const f of ['', ...programma]) risorse.set('/app/' + f, 'programma');
 risorse.set('/robots.txt', 'contratto'); risorse.set('/sitemap.xml', 'contratto');
 const viste = new Map();
 for (const [p, da] of risorse) { // la Map cresce mentre la si legge: voluto
@@ -147,6 +152,15 @@ for (const [p, da] of risorse) { // la Map cresce mentre la si legge: voluto
 }
 for (const tipo of ['css', 'js', 'wasm', 'svg', 'webp', 'woff2', 'mid', 'mp4']) ok([...viste].some(([p, r]) => est(p) === tipo && r.stato === 200), `nessun file ${tipo} trovato nel sito`);
 
+for (const f of programma) ok(viste.get('/app/' + f)?.corpo.equals(readFileSync(new URL(f, WEB))), `/app/${f}: diverso da web/${f}`);
+{
+  const r = viste.get('/app/'), csp = r.h['content-security-policy'] || '';
+  ok(/midi=\(self\)/.test(r.h['permissions-policy'] || ''), '/app/: tastiera MIDI vietata');
+  ok(/manifest-src 'self'/.test(csp) && /worker-src 'self'/.test(csp), '/app/: manifesto o uso senza rete vietati');
+  ok(/noindex/.test(r.h['x-robots-tag'] || ''), '/app/: manca noindex');
+}
+for (const [p, h] of pagine) { ok(!/synth\./.test(h), `${p}: nomina ancora synth`); ok(h.includes('href="/app/"'), `${p}: manca il pulsante del programma`); }
+
 // ---- collegamenti e ancore
 const ancore = (h) => new Set([...h.matchAll(/\s(?:id|name)="([^"]+)"/g)].map((m) => m[1]));
 const provati = new Map();
@@ -157,7 +171,7 @@ for (const { da, a, ancora } of rimandi) {
 }
 
 // ---- 404, rimandi, metodi, percorsi chiusi
-for (const p of ['/non-esiste-9f3', '/en/non-esiste-9f3', '/img/non-esiste.webp', '/motore/non-esiste.wasm', '/404', '/404.html', '/motore/', '/en/en/']) {
+for (const p of ['/non-esiste-9f3', '/en/non-esiste-9f3', '/img/non-esiste.webp', '/motore/non-esiste.wasm', '/app/non-esiste.js', '/app/avvia.mjs', '/404', '/404.html', '/motore/', '/en/en/']) {
   let r = await chiedi(p);
   if (r.stato === 301 && p.endsWith('/')) r = await chiedi(r.h.location);
   ok(r.stato === 404, `${p}: risponde ${r.stato}, atteso 404`);
@@ -165,7 +179,7 @@ for (const p of ['/non-esiste-9f3', '/en/non-esiste-9f3', '/img/non-esiste.webp'
   ok(/<h1/i.test(r.testo) && !/nginx/i.test(r.testo), `${p}: pagina di errore non nostra`);
 }
 const interna = [...pagine.keys()].find((p) => p !== '/' && p !== '/en/') || '/';
-for (const [p, a] of [['/en', '/en/'], ['/index.html', '/'], ['/en/index.html', '/en/'], [interna + '.html', interna], [interna + '/', interna]]) {
+for (const [p, a] of [['/en', '/en/'], ['/app', '/app/'], ['/app/index.html', '/app/'], ['/index.html', '/'], ['/en/index.html', '/en/'], [interna + '.html', interna], [interna + '/', interna]]) {
   const r = await chiedi(p);
   ok(r.stato === 301 && [a, base.origin + a].includes(r.h.location), `${p}: ${r.stato} ${r.h.location || ''}, atteso 301 ${a}`);
   intestazioni(r, p);

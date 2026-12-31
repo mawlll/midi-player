@@ -131,9 +131,8 @@ const it = {
         ] },
         { titolo: 'Cookie e statistiche', testo: ['Il sito e il programma non impostano cookie, non hanno statistiche di visita e non caricano niente da altri domini.'] },
         { titolo: 'Che cosa vedono i server', testo: ['Per mandarti una pagina, il server riceve per forza il tuo indirizzo IP e l’indirizzo richiesto.'], elenco: [
-          ['Questo sito', 'È fatto di pagine ferme e il suo server non annota le visite. Delle richieste non riuscite, come una pagina che non esiste, scrive ora e indirizzo richiesto, senza il tuo IP.'],
-          ['Il programma su synth.multiutility.space', 'Le visite normali non vengono annotate. Per difendersi dagli attacchi, il server annota le richieste anomale: indirizzi che non esistono, metodi non ammessi, troppe richieste in un minuto. Di quelle scrive ora, indirizzo IP, indirizzo richiesto e tipo di browser.'],
-          ['Cloudflare', 'Sta davanti a tutti e due: ogni richiesta passa dai suoi server, che vedono IP e pagina e li trattano secondo le proprie regole.'],
+          ['Questo sito e il programma', 'Sono pagine ferme sullo stesso server, che non annota le visite. Delle richieste non riuscite, come una pagina che non esiste, scrive ora e indirizzo richiesto, senza il tuo IP.'],
+          ['Cloudflare', 'Sta davanti al server: ogni richiesta passa dai suoi server, che vedono IP e pagina e li trattano secondo le proprie regole.'],
         ] },
         { titolo: 'Se lo installi sul tuo computer', testo: ['Le richieste vanno dal browser al tuo stesso computer e non passano da internet. Di partenza il server locale non scrive nessun registro.'] },
         { titolo: 'Tastiera MIDI', testo: ['Il browser ti chiede il permesso solo quando premi Tastiera MIDI. Le note che suoni restano nella pagina. Microfono, fotocamera e posizione sono bloccati.'] },
@@ -288,9 +287,8 @@ const en = {
         ] },
         { titolo: 'Cookies and analytics', testo: ['The site and the program set no cookies, have no visitor analytics and load nothing from other domains.'] },
         { titolo: 'What the servers see', testo: ['To send you a page, a server has to receive your IP address and the address requested.'], elenco: [
-          ['This site', 'It is made of static pages, and its server does not log visits. For requests that fail, such as a page that does not exist, it writes down the time and the address requested, without your IP.'],
-          ['The program at synth.multiutility.space', 'Normal visits are not recorded. To defend itself against attacks, the server records unusual requests: addresses that do not exist, methods that are not allowed, too many requests in a minute. For those it writes the time, IP address, address requested and browser type.'],
-          ['Cloudflare', 'It sits in front of both: every request passes through its servers, which see the IP and the page and handle them under its own rules.'],
+          ['This site and the program', 'They are static pages on the same server, which does not log visits. For requests that fail, such as a page that does not exist, it writes down the time and the address requested, without your IP.'],
+          ['Cloudflare', 'It sits in front of the server: every request passes through its servers, which see the IP and the page and handle them under its own rules.'],
         ] },
         { titolo: 'If you install it on your computer', testo: ['Requests go from the browser to your own computer and do not cross the internet. By default the local server writes no log.'] },
         { titolo: 'MIDI keyboard', testo: ['The browser asks for permission only when you press MIDI keyboard. The notes you play stay in the page. Microphone, camera and location are blocked.'] },
