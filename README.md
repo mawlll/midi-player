@@ -69,7 +69,7 @@ Everything is calculated, with no recorded samples. The instruments are imitatio
 sh compila.sh
 ```
 
-The first run builds an image with the pinned Blood 0.0.28 compiler. After that it works offline. On another computer the file may differ by a few bytes; run the tests to check it.
+The first run builds an image with the pinned Blood 0.0.28 compiler. After that it works offline and gives the same file, byte for byte; the automatic tests check this on every change.
 
 | Folder | Content |
 |---|---|
@@ -85,7 +85,7 @@ node prove/tutte.mjs     # engine and server, no dependencies
 sh prove/browser.sh      # the page in Chromium, Firefox and WebKit, needs Docker
 ```
 
-The first covers note timing, every arithmetic instruction of the processor, tuning and loudness of the sounds, and tens of thousands of damaged files.
+The first covers note timing, every arithmetic instruction of the processor, tuning and loudness of the sounds, and tens of thousands of damaged files. On GitHub they run on Windows, macOS and Linux, on x86-64 and ARM64.
 
 ## License
 

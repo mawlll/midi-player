@@ -13,3 +13,4 @@ docker create --name $N --network none -w /home/prova "$IMMAGINE" sh -c \
 docker cp -q blood/. $N:/sorgente
 docker start -a $N
 docker cp -q $N:/home/prova/motore.wasm web/motore.wasm
+chmod 644 web/motore.wasm

@@ -51,13 +51,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
       - run: sh compila.sh
-      # Fra macchine diverse i byte possono cambiare: qui si informa, a decidere sono le prove sul motore appena compilato.
-      - name: Confronto con quello pubblicato
-        run: |
-          git show HEAD:web/motore.wasm > /tmp/pubblicato.wasm
-          ls -l /tmp/pubblicato.wasm web/motore.wasm
-          cmp -l /tmp/pubblicato.wasm web/motore.wasm > /tmp/diversi || true
-          echo "byte diversi: $(wc -l < /tmp/diversi)"; head -20 /tmp/diversi
-          docker run --rm midi-player-blood:0.0.28 sh -c 'ld.lld --version; clang --version | head -1'
-          grep -m1 'model name' /proc/cpuinfo
+      - name: Uguale a quello pubblicato
+        run: git show HEAD:web/motore.wasm | cmp - web/motore.wasm
       - run: node prove/tutte.mjs
