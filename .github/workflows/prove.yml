@@ -81,9 +81,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
       - run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install playwright==1.66.1 && /tmp/v/bin/playwright install webkit chromium
-      - run: /tmp/v/bin/python prove/browser.py webkit
-      - if: always()
-        run: /tmp/v/bin/python prove/browser.py chromium
+      - run: |
+          fuori=0
+          for b in webkit chromium; do for s in browser aiuti aggiorna; do /tmp/v/bin/python prove/$s.py $b || fuori=1; done; done
+          exit $fuori
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with: { name: browser-mac, path: prove/foto/, retention-days: 7 }
