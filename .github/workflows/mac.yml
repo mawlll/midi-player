@@ -1,0 +1,24 @@
+name: mac-temporaneo
+on: { push: { branches: [prova-finestra] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: { node-version: "24" }
+      - run: node installa.mjs
+      - name: diagnosi
+        run: |
+          sw_vers; mkdir -p prove/foto
+          open --env "MIDI_PLAYER_ARGOMENTI=--remote-debugging-port=9333" "$HOME/Applications/MIDI Player.app"
+          for i in 2 6 15 25; do sleep $i; echo "== dopo $i"; ps -axo pid,ppid,etime,command | grep -E "apri.mjs|avvia.mjs|MacOS/Google Chrome|midi-player" | grep -v grep | cut -c1-330; curl -s -o /dev/null -w "8098 %{http_code}\n" http://127.0.0.1:8098/ || true; curl -s -m 3 http://127.0.0.1:9333/json | grep -E '"(url|type)"' || true; ls -la finestra | head -8 || true; done
+          screencapture -x prove/foto/schermo.png || true
+          log show --last 2m --predicate 'process == "syspolicyd" OR process == "tccd"' --style compact 2>/dev/null | grep -iE "midi|deny|prompt" | tail -8 | cut -c1-250 || true
+          pkill -f apri.mjs; pkill -f "MacOS/Google Chrome"; sleep 3
+      - run: node prove/finestra.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with: { name: mac, path: prove/foto/, retention-days: 3 }
