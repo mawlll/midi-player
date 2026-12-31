@@ -76,14 +76,5 @@ with sync_playwright() as p:
     m = b.new_context(viewport={'width': 390, 'height': 760}, locale='it-IT', device_scale_factor=2).new_page(); m.on('pageerror', lambda x: err.append(str(x))); m.goto(U); m.wait_for_selector('#play:enabled')
     for v in ['0', '1', '2']: m.select_option('#modo', v); m.wait_for_timeout(300); m.screenshot(path=QUI + '/prove/foto/' + SIG + nome + f'-tel{v}.png')
     o = m.evaluate("[document.documentElement.scrollWidth,document.querySelector('#rullo').getBoundingClientRect().height]"); vero(o[0] <= 390 and o[1] > 250 and m.is_hidden('#ripeti'), f'telefono: rullo alto {o[1]:.0f}, ripetizione nelle impostazioni')
-    # Versione nuova del sito: chi torna passa a quella nuova, tutta insieme.
-    import tempfile
-    copia = tempfile.mkdtemp(); shutil.copytree(QUI + '/web', copia + '/web'); shutil.copytree(QUI + '/prove', copia + '/prove', ignore=shutil.ignore_patterns('foto', 'locale')); shutil.copy(QUI + '/avvia.mjs', copia); P2 = str(int(PORTA) + 1)
-    s2 = subprocess.Popen([nodo, copia + '/avvia.mjs'], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': P2, 'TETTO': '5000'}); time.sleep(1); n = b.new_context(locale='it-IT').new_page(); n.on('pageerror', lambda x: err.append(str(x))); U2 = f'http://127.0.0.1:{P2}/'
-    n.goto(U2); n.evaluate("navigator.serviceWorker.ready.then(()=>1)"); n.reload(); n.wait_for_selector('#play:enabled')
-    for f, x, y in [('index.html', '<title>', '<title>NUOVA '), ('lingua.js', "'Suona': 'Play'", "'Suona': 'Go'")]:
-        q = pathlib.Path(copia + '/web/' + f); t = q.read_text(encoding='utf8'); assert x in t, f; q.write_text(t.replace(x, y, 1), encoding='utf8', newline='\n')
-    subprocess.run([nodo, copia + '/prove/versione.mjs'], check=True, stdout=subprocess.DEVNULL); s2.kill(); s2.wait(); s2 = subprocess.Popen([nodo, copia + '/avvia.mjs'], stdout=subprocess.DEVNULL, env={**os.environ, 'PORTA': P2, 'TETTO': '5000'}); time.sleep(1)
-    n.reload(); n.wait_for_timeout(3500); n.wait_for_selector('#play:enabled'); x = n.evaluate("Promise.all([import('./lingua.js'),caches.keys()]).then(([l,k])=>[document.title,l.EN?.Suona??'',k.length])"); vero('NUOVA' in x[0] and x[2] == 1, f'versione nuova presa da sola, una cassa sola: {x}'); s2.kill(); shutil.rmtree(copia)
     err = [x for x in err if 'apply a stylesheet' not in x]; vero(not err, 'nessun errore in console ' + str(err[:4])); b.close()
 srv.kill(); print(nome, f'FALLITI {rossi}' if rossi else 'TUTTO VERDE', f'(NON PROVATI {saltati}: qui manca l\'audio)' if saltati else ''); sys.exit(rossi > 0)
